@@ -1325,6 +1325,8 @@ function initTabs() {
   window.addEventListener('keydown', (e) => {
     // Disable all Alt hotkeys while the setup wizard is active
     if (document.getElementById('tab-setup')?.classList.contains('active')) return;
+    // Disable all Alt hotkeys while the create new instance menu is open
+    if (document.body.classList.contains('creator-open') || document.body.classList.contains('creator-active')) return;
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
       const tabMap = {
         '1': 'instances',
@@ -20633,6 +20635,7 @@ const TAB_PREWARM_ORDER = ['mods', 'discover', 'presets', 'instances'];
 const TAB_PREWARM_BUDGET_MS = 2000;   // hard cap for the whole pre-warm
 const TAB_PREWARM_STEP_MS = 1000;     // cap for one tab's data to render
 let tabPrewarmRestore = null;         // set while a pre-warm is running
+let creatorPrewarmActive = false;     // true while the New Instance menu is being warmed
 
 function prewarmWaitFrames(maxMs = 150) {
   // Two rAFs = layout + paint committed. The timeout keeps this from hanging
@@ -20650,6 +20653,25 @@ function prewarmWithTimeout(promise, ms) {
     Promise.resolve(promise).catch(() => {}),
     new Promise(resolve => setTimeout(resolve, ms)),
   ]);
+}
+
+// Opens and closes the New Instance menu once behind the splash so its first
+// real open doesn't pay for layout, image decode and GPU layer creation.
+async function prewarmCreator() {
+  if (!creatorApi || !creatorApi.openCreatorSection || splashSkipRequested) return;
+  creatorPrewarmActive = true;
+  try {
+    creatorApi.openCreatorSection();
+    await prewarmWaitFrames(450);   // entry animation + first paint
+    await prewarmWaitFrames();
+    if (splashSkipRequested) return;
+    creatorApi.closeCreatorSection();
+    await new Promise(resolve => setTimeout(resolve, 420)); // exit animation
+  } catch (e) {
+    console.warn('[prewarm] new instance menu pre-warm failed (non-fatal):', e);
+  } finally {
+    creatorPrewarmActive = false;
+  }
 }
 
 async function prewarmTabs() {
@@ -20721,6 +20743,9 @@ async function prewarmTabs() {
       refreshCardCullingIn(document.getElementById('tab-' + tab));
       await prewarmWaitFrames();
     }
+    // Land on Instances first, then warm the New Instance menu on top of it.
+    restore();
+    await prewarmCreator();
   } catch (e) {
     console.warn('[prewarm] tab pre-warm failed (non-fatal):', e);
   } finally {
@@ -20771,6 +20796,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.preventDefault();
       splashSkipRequested = true;
       if (tabPrewarmRestore) tabPrewarmRestore(); // never reveal a half-warmed tab
+      if (creatorPrewarmActive && creatorApi && creatorApi.forceCloseCreatorSection) {
+        creatorApi.forceCloseCreatorSection(); // don't leave the menu open under the splash
+      }
       hideStartupSplashScreen(true);
     });
   }

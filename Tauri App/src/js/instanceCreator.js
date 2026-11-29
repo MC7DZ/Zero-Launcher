@@ -1088,7 +1088,7 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     } else if (currentStep === '1c') {
       importFilePath = '';
       importPreview = null;
-      setStep('1b');
+      setStep(selectedCreatorType === 'import' ? 1 : '1b');
     } else if (currentStep === '1b') {
       setStep(1);
     }
@@ -1177,9 +1177,6 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
       clearTimeout(hoverBgTimer);
       hoverBgTimer = null;
     }
-    if (topBar) {
-      topBar.classList.remove('top-bar-creator-hidden');
-    }
     newInstanceSection.classList.add('creator-closing');
 
     // Reveal the app underneath right away; the creator stays opaque on top
@@ -1196,6 +1193,10 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
         newInstanceSection.classList.add('creator-hidden');
       }
       document.body.classList.remove('creator-open');
+      // Bring the top bar back only once the creator has fully faded out
+      if (topBar) {
+        topBar.classList.remove('top-bar-creator-hidden');
+      }
       // Resume background engine and 3D player skin preview
       if (typeof BG !== 'undefined' && BG.resume) {
         try { BG.resume(); } catch (e) {}
@@ -1208,6 +1209,27 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
       setStep(1);
       closeTimeout = null;
     }, 360);
+  }
+
+  // Instantly closes the creator with no animation (used when the startup
+  // pre-warm is skipped while the creator is still open under the splash).
+  function forceCloseCreatorSection() {
+    if (closeTimeout) { clearTimeout(closeTimeout); closeTimeout = null; }
+    if (openHideTimeout) { clearTimeout(openHideTimeout); openHideTimeout = null; }
+    stopMinecraftSlideshow();
+    document.body.classList.remove('creator-active', 'creator-open');
+    if (topBar) topBar.classList.remove('top-bar-creator-hidden');
+    if (newInstanceSection) {
+      newInstanceSection.classList.remove('creator-closing');
+      newInstanceSection.classList.add('creator-hidden');
+    }
+    if (typeof BG !== 'undefined' && BG.resume) {
+      try { BG.resume(); } catch (e) {}
+    }
+    if (typeof showSkinMiniPreview === 'function') {
+      try { showSkinMiniPreview(); } catch (e) {}
+    }
+    setStep(1);
   }
 
   btnNewInstance?.addEventListener('click', () => {
@@ -1283,6 +1305,15 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     // Step 1 -> Step 1b (modpack method selection) for modpack type
     if (currentStep === 1 && selectedCreatorType === 'modpack') {
       setStep('1b');
+      return;
+    }
+
+    // Step 1 -> Step 1c (import file form) for the Import type
+    if (currentStep === 1 && selectedCreatorType === 'import') {
+      selectedModpackMethod = 'import';
+      importFilePath = '';
+      importPreview = null;
+      setStep('1c');
       return;
     }
 
@@ -1416,6 +1447,7 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     openCreatorSection,
     openModpackImportSection,
     closeCreatorSection,
+    forceCloseCreatorSection,
     setStep,
     getSelectedType: () => selectedCreatorType,
     getSelectedFolderType: () => selectedFolderType,

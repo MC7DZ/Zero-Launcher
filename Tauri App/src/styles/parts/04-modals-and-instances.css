@@ -2211,7 +2211,7 @@ body.screenshot-lightbox-open {
   background-size: cover;
   background-position: center center;
   background-repeat: no-repeat;
-  filter: brightness(0.88) saturate(1.04);
+  filter: saturate(1.04);
   transform: scale(1.02);
   pointer-events: none;
   transition: opacity 0.75s ease;
@@ -2231,11 +2231,12 @@ body.screenshot-lightbox-open {
   inset: 0;
   pointer-events: none;
   z-index: 3;
-  background:
-    /* Deep focused radial vignette focused right behind the UI */
-    radial-gradient(ellipse 75% 65% at 50% 50%, rgba(10, 12, 16, 0.36) 0%, rgba(10, 12, 16, 0.12) 55%, rgba(6, 8, 12, 0.5) 100%),
-    /* Downward gradient connected to the bottom of the screen */
-    linear-gradient(180deg, rgba(8, 10, 14, 0.08) 0%, rgba(8, 10, 14, 0.28) 45%, rgba(6, 8, 10, 0.62) 100%);
+  /* Localized tint whose source is the text under the UI (bottom center);
+     it fades out quickly so the rest of the screen stays clear. */
+  background: radial-gradient(ellipse 80% 48% at 50% 100%,
+    rgba(6, 8, 12, 0.92) 0%,
+    rgba(6, 8, 12, 0.7) 50%,
+    rgba(6, 8, 12, 0) 100%);
 }
 
 /* Modal panel - fully transparent with clean outline (compact, well-proportioned width) */
@@ -2244,11 +2245,14 @@ body.screenshot-lightbox-open {
   z-index: 10;
   width: clamp(660px, 44vw, 800px);
   max-width: 92vw;
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  /* Smoked glass panel (no blur): dark translucent fill, soft top light */
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 38%),
+    rgba(16, 18, 24, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: calc(var(--rk, 1) * clamp(10px, 0.9vw, 16px));
   /* Stronger connected ambient shadow behind the UI to merge with the downside tint */
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75), 0 10px 30px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75), 0 10px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2400,7 +2404,7 @@ body.screenshot-lightbox-open {
   gap: clamp(10px, 1vw, 16px);
   padding: clamp(10px, 1.1vh, 15px) clamp(12px, 1.2vw, 18px);
   border-radius: calc(var(--rk, 1) * clamp(7px, 0.65vw, 11px));
-  background: transparent;
+  background: rgba(16, 18, 24, 0.4);
   border: 1px solid rgba(255, 255, 255, 0.16);
   cursor: pointer;
   transition: border-color var(--transition, 0.14s),
@@ -2411,14 +2415,15 @@ body.screenshot-lightbox-open {
 }
 
 .creator-option-card:hover:not(.disabled) {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.32);
+  /* Same dark glass as the resting button, just a step lighter */
+  background: rgba(36, 40, 50, 0.74);
+  border-color: rgba(255, 255, 255, 0.34);
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 
 .creator-option-card.active {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(48, 53, 66, 0.84);
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent-dim), inset 0 0 12px var(--accent-dim);
   transform: translateY(-2px);
@@ -2429,6 +2434,64 @@ body.screenshot-lightbox-open {
   cursor: not-allowed;
   filter: grayscale(0.2);
 }
+
+/* ── OneClient card: light blue gradient + its own logo ── */
+#creator-opt-oneclient.creator-option-card {
+  background: linear-gradient(135deg, rgba(202, 214, 252, 0.8) 0%, rgba(234, 242, 251, 0.8) 100%);
+  border-color: rgba(6, 74, 196, 0.25);
+  align-items: center;
+}
+#creator-opt-oneclient.creator-option-card:hover:not(.disabled) {
+  background: linear-gradient(135deg, rgba(202, 214, 252, 0.88) 0%, rgba(234, 242, 251, 0.88) 100%);
+  border-color: rgba(6, 74, 196, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25), 0 0 14px rgba(13, 99, 236, 0.2);
+}
+#creator-opt-oneclient.creator-option-card.active {
+  background: linear-gradient(135deg, rgba(202, 214, 252, 0.95) 0%, rgba(234, 242, 251, 0.95) 100%);
+  border-color: #0d63ec;
+  box-shadow: 0 0 0 1px rgba(13, 99, 236, 0.5), 0 0 18px rgba(13, 99, 236, 0.3);
+}
+#creator-opt-oneclient .creator-option-icon,
+#creator-opt-minecraft .creator-option-icon {
+  width: clamp(30px, 2.2vw, 38px);
+  height: clamp(30px, 2.2vw, 38px);
+  /* Keep the icon centered on the same axis as the other cards' smaller icons
+     (and the text column in the same place) despite the larger size. */
+  margin: 0 calc((clamp(18px, 1.3vw, 22px) - clamp(30px, 2.2vw, 38px)) / 2);
+}
+#creator-opt-oneclient .creator-option-icon {
+  margin-top: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  opacity: 1;
+}
+#creator-opt-oneclient .creator-option-title { color: #0a2a6b; }
+#creator-opt-oneclient .creator-option-desc  { color: #3d4f78; }
+
+/* ── Minecraft instance card: grass-green gradient + creeper logo ── */
+#creator-opt-minecraft.creator-option-card {
+  background: linear-gradient(135deg, rgba(76, 143, 63, 0.8) 0%, rgba(47, 93, 52, 0.8) 100%);
+  border-color: rgba(120, 200, 100, 0.3);
+  align-items: center;
+}
+#creator-opt-minecraft.creator-option-card:hover:not(.disabled) {
+  background: linear-gradient(135deg, rgba(76, 143, 63, 0.88) 0%, rgba(47, 93, 52, 0.88) 100%);
+  border-color: rgba(134, 214, 110, 0.6);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25), 0 0 14px rgba(76, 143, 63, 0.3);
+}
+#creator-opt-minecraft.creator-option-card.active {
+  background: linear-gradient(135deg, rgba(76, 143, 63, 0.95) 0%, rgba(47, 93, 52, 0.95) 100%);
+  border-color: #6fd05a;
+  box-shadow: 0 0 0 1px rgba(111, 208, 90, 0.5), 0 0 18px rgba(76, 143, 63, 0.4);
+}
+#creator-opt-minecraft .creator-option-icon,
+#creator-opt-minecraft:not(.active) .creator-option-icon {
+  margin-top: 0;
+  color: #000;
+  opacity: 1;
+}
+#creator-opt-minecraft .creator-option-title { color: #f2fff0; }
+#creator-opt-minecraft .creator-option-desc  { color: rgba(234, 255, 234, 0.78); }
 
 .creator-option-icon {
   margin-top: 2px;
@@ -3447,6 +3510,3 @@ body.screenshot-lightbox-open {
   color: #ffffff;
   transform: scale(1.08);
 }
-
-
-

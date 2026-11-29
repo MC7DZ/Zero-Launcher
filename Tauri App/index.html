@@ -309,16 +309,10 @@
                 <!-- Option 1: Minecraft instance (Start from scratch) -->
                 <div class="creator-option-card active" data-type="minecraft-instance" id="creator-opt-minecraft">
                   <div class="creator-option-icon">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <line x1="4" y1="21" x2="4" y2="14"></line>
-                      <line x1="4" y1="10" x2="4" y2="3"></line>
-                      <line x1="12" y1="21" x2="12" y2="12"></line>
-                      <line x1="12" y1="8" x2="12" y2="3"></line>
-                      <line x1="20" y1="21" x2="20" y2="16"></line>
-                      <line x1="20" y1="12" x2="20" y2="3"></line>
-                      <line x1="1" y1="14" x2="7" y2="14"></line>
-                      <line x1="9" y1="8" x2="15" y2="8"></line>
-                      <line x1="17" y1="16" x2="23" y2="16"></line>
+                    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                      <g stroke-linejoin="round" stroke-miterlimit="0">
+                        <path d="M20 21.5V40h20V21.5zm40 0V40h20V21.5zm-20 20v10H30V80h10V70h20v10h10V51.5H60v-10z" stroke-width="7.663" fill="currentColor" />
+                      </g>
                     </svg>
                   </div>
                   <div class="creator-option-content">
@@ -329,19 +323,27 @@
                   </div>
                 </div>
 
-                <!-- Option 2: OneClient (Coming soon) -->
-                <div class="creator-option-card disabled" data-type="oneclient" id="creator-opt-oneclient">
+                <!-- Option 2: OneClient -->
+                <div class="creator-option-card" data-type="oneclient" id="creator-opt-oneclient">
                   <div class="creator-option-icon">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <line x1="2" y1="12" x2="22" y2="12"></line>
-                      <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+                      <defs>
+                        <clipPath id="oc-hex-clip">
+                          <path d="M 102 42 L 154 42 C 170 42 182 50 190 64 L 216 110 C 224 123 224 133 216 146 L 190 192 C 182 206 170 214 154 214 L 102 214 C 86 214 74 206 66 192 L 40 146 C 32 133 32 123 40 110 L 66 64 C 74 50 86 42 102 42 Z" />
+                        </clipPath>
+                      </defs>
+                      <g clip-path="url(#oc-hex-clip)">
+                        <path d="M 0 0 L 114 0 L 108 66 C 105 92 92 105 66 108 L 0 114 Z" fill="#064AC4" />
+                        <path d="M 256 0 L 142 0 L 148 66 C 151 92 164 105 190 108 L 256 114 Z" fill="#064AC4" />
+                        <path d="M 0 256 L 114 256 L 108 190 C 105 164 92 151 66 148 L 0 142 Z" fill="#064AC4" />
+                        <path d="M 256 256 L 142 256 L 148 190 C 151 164 164 151 190 148 L 256 142 Z" fill="#064AC4" />
+                        <path d="M 128 45 C 132 102 154 124 212 128 C 154 132 132 154 128 211 C 124 154 102 132 44 128 C 102 124 124 102 128 45 Z" fill="#0D63EC" />
+                      </g>
                     </svg>
                   </div>
                   <div class="creator-option-content">
                     <div class="creator-option-heading">
                       <span class="creator-option-title">OneClient</span>
-                      <span class="creator-badge-coming-soon">Coming soon</span>
                     </div>
                     <div class="creator-option-desc">Optimized all-in-one client featuring built-in performance tweaks, essential QoL mods, and seamless world hosting.</div>
                   </div>
@@ -364,8 +366,8 @@
                   </div>
                 </div>
 
-                <!-- Option 4: Import (Coming soon) -->
-                <div class="creator-option-card disabled" data-type="import" id="creator-opt-import">
+                <!-- Option 4: Import -->
+                <div class="creator-option-card" data-type="import" id="creator-opt-import">
                   <div class="creator-option-icon">
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
@@ -375,7 +377,6 @@
                   <div class="creator-option-content">
                     <div class="creator-option-heading">
                       <span class="creator-option-title">Import</span>
-                      <span class="creator-badge-coming-soon">Coming soon</span>
                     </div>
                     <div class="creator-option-desc">Import existing instances or backups from other launchers and external archive files.</div>
                   </div>

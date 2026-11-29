@@ -415,11 +415,21 @@
 
 #account-modal-overlay,
 #skin-viewer-overlay,
-#dressing-room-overlay,
 #settings-modal-overlay {
   position: fixed;
   inset: 0;
   z-index: 10000;
+}
+
+/* Dressing room drawer: backdrop must sit above the top bar (z 9999) so it
+   gets shaded like everything else; the drawer sits above its backdrop. */
+#dressing-room-backdrop {
+  z-index: 10000;
+}
+#dressing-room-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
 }
 
 /* High-priority alert / confirmation / troubleshoot overlays that must stack above all other windows */
