@@ -2076,10 +2076,10 @@ body.screenshot-lightbox-open {
 }
 
 @keyframes creator-section-out {
-  from {
+  0%, 70% {
     opacity: 1;
   }
-  to {
+  100% {
     opacity: 0;
   }
 }
@@ -2211,7 +2211,7 @@ body.screenshot-lightbox-open {
   background-size: cover;
   background-position: center center;
   background-repeat: no-repeat;
-  filter: brightness(0.72) saturate(1.04);
+  filter: brightness(0.88) saturate(1.04);
   transform: scale(1.02);
   pointer-events: none;
   transition: opacity 0.75s ease;
@@ -2233,9 +2233,9 @@ body.screenshot-lightbox-open {
   z-index: 3;
   background:
     /* Deep focused radial vignette focused right behind the UI */
-    radial-gradient(ellipse 75% 65% at 50% 50%, rgba(10, 12, 16, 0.6) 0%, rgba(10, 12, 16, 0.25) 55%, rgba(6, 8, 12, 0.75) 100%),
+    radial-gradient(ellipse 75% 65% at 50% 50%, rgba(10, 12, 16, 0.36) 0%, rgba(10, 12, 16, 0.12) 55%, rgba(6, 8, 12, 0.5) 100%),
     /* Downward gradient connected to the bottom of the screen */
-    linear-gradient(180deg, rgba(8, 10, 14, 0.15) 0%, rgba(8, 10, 14, 0.45) 45%, rgba(6, 8, 10, 0.88) 100%);
+    linear-gradient(180deg, rgba(8, 10, 14, 0.08) 0%, rgba(8, 10, 14, 0.28) 45%, rgba(6, 8, 10, 0.62) 100%);
 }
 
 /* Modal panel - fully transparent with clean outline (compact, well-proportioned width) */

@@ -723,6 +723,16 @@ body.creator-active #tab-content {
   opacity: 0 !important;
 }
 
+/* Freeze the whole app (except the creator itself) while the creator is open */
+body.creator-open #bg-container,
+body.creator-open #bg-container *,
+body.creator-open #tab-content,
+body.creator-open #tab-content *,
+body.creator-open #top-bar,
+body.creator-open #top-bar * {
+  animation-play-state: paused !important;
+}
+
 body.creator-active #bg-container {
   opacity: 0 !important;
   pointer-events: none !important;

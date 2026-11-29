@@ -1122,7 +1122,16 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
       closeTimeout = null;
     }
 
-    document.body.classList.add('creator-active');
+    // Freeze the app underneath immediately (CSS animations + canvas + 3D).
+    document.body.classList.add('creator-open');
+
+    // Keep the app visible underneath until the creator has fully faded in,
+    // otherwise the (transparent) window shows the desktop through the fade.
+    if (openHideTimeout) clearTimeout(openHideTimeout);
+    openHideTimeout = setTimeout(() => {
+      openHideTimeout = null;
+      document.body.classList.add('creator-active');
+    }, 400);
 
     // Pause heavy background systems (Canvas particle loop, WebGL 3D skin viewers)
     if (typeof BG !== 'undefined' && BG.pause) {
@@ -1157,6 +1166,7 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
   }
 
   let closeTimeout = null;
+  let openHideTimeout = null;
 
   function closeCreatorSection() {
     if (!newInstanceSection || newInstanceSection.classList.contains('creator-hidden') || newInstanceSection.classList.contains('creator-closing')) {
@@ -1172,6 +1182,11 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     }
     newInstanceSection.classList.add('creator-closing');
 
+    // Reveal the app underneath right away; the creator stays opaque on top
+    // for most of the exit animation, then fades off an already-visible app.
+    if (openHideTimeout) { clearTimeout(openHideTimeout); openHideTimeout = null; }
+    document.body.classList.remove('creator-active');
+
     // Defer hiding and step reset until the 360ms exit animation completes
     if (closeTimeout) clearTimeout(closeTimeout);
     closeTimeout = setTimeout(() => {
@@ -1180,6 +1195,7 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
         newInstanceSection.classList.remove('creator-closing');
         newInstanceSection.classList.add('creator-hidden');
       }
+      document.body.classList.remove('creator-open');
       // Resume background engine and 3D player skin preview
       if (typeof BG !== 'undefined' && BG.resume) {
         try { BG.resume(); } catch (e) {}
