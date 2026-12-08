@@ -3229,11 +3229,7 @@ fn apply_on_game_close_action(app: &tauri::AppHandle) {
     let action = state.settings.lock().unwrap_or_else(|e| e.into_inner()).on_game_close.clone();
     match action.as_str() {
         "show" => {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            crate::show_or_recreate_main_window(app);
         }
         "quit" => {
             app.exit(0);

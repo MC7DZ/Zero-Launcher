@@ -41,12 +41,22 @@ static TRAY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock
 static TRAY_LAST_TOGGLE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const TRAY_DEBOUNCE_MS: u64 = 450;
 
+static TRAY_CLOSING_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn should_hide_to_tray(app_handle: &tauri::AppHandle) -> bool {
     let Some(state) = app_handle.try_state::<AppState>() else {
         return false;
     };
     let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-    settings.enable_system_tray && settings.on_launcher_close == "tray"
+    let running = state
+        .running_instances
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(|info| info.running);
+    settings.enable_system_tray
+        && settings.on_launcher_close == "tray"
+        && (running || settings.always_hide_to_tray)
 }
 
 fn attach_main_window_handlers(app_handle: &tauri::AppHandle, window: &tauri::WebviewWindow) {
@@ -106,6 +116,45 @@ fn attach_main_window_handlers(app_handle: &tauri::AppHandle, window: &tauri::We
     });
 }
 
+/// Shows the `"main"` window if it exists, or recreates it from `tauri.conf.json`
+/// if it was destroyed when minimized to the tray.
+pub fn show_or_recreate_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        let _ = app.emit("launcher-shown", ());
+    } else if let Some(win_config) = app.config().app.windows.first() {
+        if let Some(st) = app.try_state::<AppState>() {
+            logger::debug(app, &st, "TRAY", "recreating main window from config");
+        }
+        match tauri::WebviewWindowBuilder::from_config(app, win_config) {
+            Ok(builder) => match builder
+                .initialization_script("window.__REOPENED_FROM_TRAY = true;")
+                .build()
+            {
+                Ok(window) => {
+                    attach_main_window_handlers(app, &window);
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                Err(e) => {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        logger::warn(app, &st, "TRAY", &format!("failed to build main window: {e}"));
+                    }
+                }
+            },
+            Err(e) => {
+                if let Some(st) = app.try_state::<AppState>() {
+                    logger::warn(app, &st, "TRAY", &format!("failed to create window builder: {e}"));
+                }
+            }
+        }
+    } else if let Some(st) = app.try_state::<AppState>() {
+        logger::warn(app, &st, "TRAY", "no window config found to recreate main window");
+    }
+}
+
 /// Shows/recreates the main window if closed or hidden, closes it to tray if
 /// visible. Shared by the tray menu item, single click and double click.
 fn toggle_main_window(app: &tauri::AppHandle, source: &str) {
@@ -134,45 +183,18 @@ fn toggle_main_window(app: &tauri::AppHandle, source: &str) {
             ));
         }
         if visible && !minimized {
+            TRAY_CLOSING_WINDOW.store(true, Ordering::SeqCst);
             if let Err(e) = window.close() {
+                TRAY_CLOSING_WINDOW.store(false, Ordering::SeqCst);
                 if let Some(st) = app.try_state::<AppState>() {
                     logger::warn(app, &st, "TRAY", &format!("{source}: close failed: {e}"));
                 }
             }
         } else {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-            let _ = app.emit("launcher-shown", ());
+            show_or_recreate_main_window(app);
         }
-    } else if let Some(win_config) = app.config().app.windows.first() {
-        if let Some(st) = app.try_state::<AppState>() {
-            logger::debug(app, &st, "TRAY", &format!("{source}: recreating main window from config"));
-        }
-        match tauri::WebviewWindowBuilder::from_config(app, win_config) {
-            Ok(builder) => match builder
-                .initialization_script("window.__REOPENED_FROM_TRAY = true;")
-                .build()
-            {
-                Ok(window) => {
-                    attach_main_window_handlers(app, &window);
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                }
-                Err(e) => {
-                    if let Some(st) = app.try_state::<AppState>() {
-                        logger::warn(app, &st, "TRAY", &format!("{source}: failed to build main window: {e}"));
-                    }
-                }
-            },
-            Err(e) => {
-                if let Some(st) = app.try_state::<AppState>() {
-                    logger::warn(app, &st, "TRAY", &format!("{source}: failed to create window builder: {e}"));
-                }
-            }
-        }
-    } else if let Some(st) = app.try_state::<AppState>() {
-        logger::warn(app, &st, "TRAY", &format!("{source}: no window config found to recreate main window"));
+    } else {
+        show_or_recreate_main_window(app);
     }
 }
 
@@ -664,7 +686,8 @@ pub fn run() {
                 // code is None when triggered by the last window closing,
                 // and Some(...) when triggered by an explicit app.exit(0)
                 // (e.g. from the tray "Quit" menu item).
-                if code.is_none() && should_hide_to_tray(app_handle) {
+                let from_tray = TRAY_CLOSING_WINDOW.swap(false, std::sync::atomic::Ordering::SeqCst);
+                if code.is_none() && (from_tray || should_hide_to_tray(app_handle)) {
                     api.prevent_exit();
                 }
             }
