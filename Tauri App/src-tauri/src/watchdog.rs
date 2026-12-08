@@ -338,6 +338,8 @@ fn run(app: AppHandle) {
         // be running timers. (Window getters talk to the main thread; if it
         // is blocked they fail/time out, which we treat as "visible".)
         let Some(window) = app.get_webview_window("main") else {
+            was_hidden = true;
+            LAST_BEAT_MS.store(now_ms(), Ordering::SeqCst);
             continue;
         };
         let visible = window.is_visible().unwrap_or(true);
