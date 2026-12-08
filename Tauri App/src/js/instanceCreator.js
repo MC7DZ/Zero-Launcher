@@ -41,12 +41,14 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     'minecraft-mounts-of-mayhem.png': 'https://raw.githubusercontent.com/MC7DZ/ZeroLauncher-Updates/main/pictures/minecraft-mounts-of-mayhem.png',
     'minecraft-the-copper-age.png': 'https://raw.githubusercontent.com/MC7DZ/ZeroLauncher-Updates/main/pictures/minecraft-the-copper-age.png',
     'minecraft-nether-update.png': 'https://raw.githubusercontent.com/MC7DZ/ZeroLauncher-Updates/main/pictures/minecraft-nether-update.png',
-    'minecraft-wilderness-bound.jpg': 'https://raw.githubusercontent.com/MC7DZ/ZeroLauncher-Updates/main/pictures/minecraft-wilderness-bound.jpg'
+    'minecraft-wilderness-bound.jpg': 'https://raw.githubusercontent.com/MC7DZ/ZeroLauncher-Updates/main/pictures/minecraft-wilderness-bound.jpg',
+    'minecraft-deepfreeze.png': 'https://github.com/MC7DZ/ZeroLauncher-Updates/blob/main/pictures/minecraft-deepfreeze.png'
   };
 
   const minecraftBackgrounds = [
     'minecraft-wilderness-bound.jpg',
     'minecarft-tiny-takeover.png',
+    'minecraft-deepfreeze.png',
     'minecraft-chaos-cubed.png',
     'minecraft-chase-the-skies.png',
     'minecraft-mounts-of-mayhem.png',
