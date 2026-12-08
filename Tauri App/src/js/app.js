@@ -20674,7 +20674,7 @@ async function prewarmCreator() {
   }
 }
 
-async function prewarmTabs() {
+async function prewarmTabs(fastMode = false) {
   const pages = Array.from(document.querySelectorAll('.tab-page'));
   const home = document.getElementById('tab-instances');
   // Only run from the normal Instances landing (not during the setup wizard).
@@ -20705,10 +20705,12 @@ async function prewarmTabs() {
   };
   tabPrewarmRestore = restore;
 
+  const stepTimeoutMs = fastMode ? Math.min(TAB_PREWARM_STEP_MS, 250) : TAB_PREWARM_STEP_MS;
+  const budgetMs = fastMode ? Math.min(TAB_PREWARM_BUDGET_MS, 700) : TAB_PREWARM_BUDGET_MS;
   const started = performance.now();
   try {
     for (const tab of TAB_PREWARM_ORDER) {
-      if (splashSkipRequested || performance.now() - started > TAB_PREWARM_BUDGET_MS) break;
+      if (splashSkipRequested || performance.now() - started > budgetMs) break;
       if (tab === 'instances') break; // handled by restore() below
 
       showPage(tab);
@@ -20731,7 +20733,7 @@ async function prewarmTabs() {
         work = initPresetsTabIfNeeded();
       }
 
-      await prewarmWithTimeout(work, TAB_PREWARM_STEP_MS);
+      await prewarmWithTimeout(work, stepTimeoutMs);
       if (tab === 'mods') {
         // Loading overlay may have been armed by loadMods — make sure it's gone.
         try { hideModsTabLoading(); } catch (_) {}
@@ -20741,11 +20743,11 @@ async function prewarmTabs() {
         try { window.refreshDiscoverIndicators(); } catch (_) {}
       }
       refreshCardCullingIn(document.getElementById('tab-' + tab));
-      await prewarmWaitFrames();
+      if (!fastMode) await prewarmWaitFrames();
     }
     // Land on Instances first, then warm the New Instance menu on top of it.
     restore();
-    await prewarmCreator();
+    if (!fastMode) await prewarmCreator();
   } catch (e) {
     console.warn('[prewarm] tab pre-warm failed (non-fatal):', e);
   } finally {
@@ -20902,13 +20904,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // first real tab switch is smooth, then return to Instances.
   if (isFinished && !splashSkipRequested) {
     setStartupSplashProgress(98, 'Warming up tabs…');
-    await prewarmTabs();
+    await prewarmTabs(!!window.__REOPENED_FROM_TRAY);
   }
 
   // Phase 8: Finalized — one short breath so the 100% arc renders
   // before the splash fades, then dismiss immediately.
   setStartupSplashProgress(100, 'Welcome to Zero Launcher');
-  await delay(IS_WEBKIT_GTK ? 80 : 150);
+  await delay(window.__REOPENED_FROM_TRAY ? 30 : (IS_WEBKIT_GTK ? 80 : 150));
   hideStartupSplashScreen();
 
   // Background update checks after splash is dismissed

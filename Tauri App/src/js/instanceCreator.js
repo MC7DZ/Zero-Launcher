@@ -45,10 +45,10 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     'minecraft-deepfreeze.png': 'https://github.com/MC7DZ/ZeroLauncher-Updates/blob/main/pictures/minecraft-deepfreeze.png'
   };
 
-  const minecraftBackgrounds = [
+  const minecraftBackgrounds = [    
+    'minecraft-deepfreeze.png',
     'minecraft-wilderness-bound.jpg',
     'minecarft-tiny-takeover.png',
-    'minecraft-deepfreeze.png',
     'minecraft-chaos-cubed.png',
     'minecraft-chase-the-skies.png',
     'minecraft-mounts-of-mayhem.png',

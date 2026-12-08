@@ -150,7 +150,10 @@ fn toggle_main_window(app: &tauri::AppHandle, source: &str) {
             logger::debug(app, &st, "TRAY", &format!("{source}: recreating main window from config"));
         }
         match tauri::WebviewWindowBuilder::from_config(app, win_config) {
-            Ok(builder) => match builder.build() {
+            Ok(builder) => match builder
+                .initialization_script("window.__REOPENED_FROM_TRAY = true;")
+                .build()
+            {
                 Ok(window) => {
                     attach_main_window_handlers(app, &window);
                     let _ = window.show();
