@@ -41,9 +41,73 @@ static TRAY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock
 static TRAY_LAST_TOGGLE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const TRAY_DEBOUNCE_MS: u64 = 450;
 
-/// Shows the main window if hidden, hides it if visible. Shared by the tray
-/// menu item, single click and double click so all three behave and log the
-/// same way.
+fn should_hide_to_tray(app_handle: &tauri::AppHandle) -> bool {
+    let Some(state) = app_handle.try_state::<AppState>() else {
+        return false;
+    };
+    let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner());
+    settings.enable_system_tray && settings.on_launcher_close == "tray"
+}
+
+fn attach_main_window_handlers(app_handle: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    // The window is declared in tauri.conf.json rather than
+    // built here, and on Linux (GTK) that path doesn't always
+    // pick up the bundle's app icon for the *window* itself —
+    // only for the packaged binary/.desktop entry.
+    if let Ok(window_icon) = Image::from_bytes(include_bytes!("../icons/icon.png")) {
+        let _ = window.set_icon(window_icon);
+    }
+    let app_handle_clone = app_handle.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { .. } = event {
+            let state = app_handle_clone.state::<AppState>();
+            let (should_hide, notify_tray) = {
+                let mut settings = state.settings.lock().unwrap_or_else(|e| e.into_inner());
+                let running = state
+                    .running_instances
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .values()
+                    .any(|info| info.running);
+                let should_hide = settings.enable_system_tray
+                    && settings.on_launcher_close == "tray"
+                    && (running || settings.always_hide_to_tray);
+                let notify_tray = should_hide && !settings.tray_notification_shown;
+                if notify_tray {
+                    settings.tray_notification_shown = true;
+                }
+                (should_hide, notify_tray)
+            };
+            logger::debug(
+                &app_handle_clone,
+                &state,
+                "WINDOW",
+                &format!("CloseRequested on main window: destroy_to_tray={should_hide}, first_tray_notice={notify_tray}"),
+            );
+            if should_hide {
+                // Allow the WebView window to close/destroy so its RAM/GPU
+                // resources are freed; RunEvent::ExitRequested prevents the
+                // app process itself from exiting.
+                commands::trim_memory();
+                if notify_tray {
+                    state.save_settings_to_disk();
+                    use tauri_plugin_notification::NotificationExt;
+                    let _ = app_handle_clone
+                        .notification()
+                        .builder()
+                        .title("Zero Launcher")
+                        .body("Zero Launcher is running in the system tray. Click the tray icon to restore.")
+                        .show();
+                }
+            }
+        } else if let WindowEvent::Focused(false) = event {
+            commands::trim_memory();
+        }
+    });
+}
+
+/// Shows/recreates the main window if closed or hidden, closes it to tray if
+/// visible. Shared by the tray menu item, single click and double click.
 fn toggle_main_window(app: &tauri::AppHandle, source: &str) {
     use std::sync::atomic::Ordering;
     let now = TRAY_EPOCH
@@ -61,33 +125,51 @@ fn toggle_main_window(app: &tauri::AppHandle, source: &str) {
     }
     TRAY_LAST_TOGGLE_MS.store(now.max(1), Ordering::SeqCst);
 
-    let Some(window) = app.get_webview_window("main") else {
+    if let Some(window) = app.get_webview_window("main") {
+        let visible = window.is_visible().unwrap_or(false);
+        let minimized = window.is_minimized().unwrap_or(false);
         if let Some(st) = app.try_state::<AppState>() {
-            logger::warn(app, &st, "TRAY", &format!("{source}: main window not found"));
+            logger::debug(app, &st, "TRAY", &format!(
+                "{source}: toggle requested (visible={visible}, minimized={minimized})"
+            ));
         }
-        return;
-    };
-    let visible = window.is_visible().unwrap_or(false);
-    let minimized = window.is_minimized().unwrap_or(false);
-    if let Some(st) = app.try_state::<AppState>() {
-        logger::debug(app, &st, "TRAY", &format!(
-            "{source}: toggle requested (visible={visible}, minimized={minimized})"
-        ));
-    }
-    if visible && !minimized {
-        if let Err(e) = window.hide() {
-            if let Some(st) = app.try_state::<AppState>() {
-                logger::warn(app, &st, "TRAY", &format!("{source}: hide failed: {e}"));
+        if visible && !minimized {
+            if let Err(e) = window.close() {
+                if let Some(st) = app.try_state::<AppState>() {
+                    logger::warn(app, &st, "TRAY", &format!("{source}: close failed: {e}"));
+                }
+            }
+        } else {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            let _ = app.emit("launcher-shown", ());
+        }
+    } else if let Some(win_config) = app.config().app.windows.first() {
+        if let Some(st) = app.try_state::<AppState>() {
+            logger::debug(app, &st, "TRAY", &format!("{source}: recreating main window from config"));
+        }
+        match tauri::WebviewWindowBuilder::from_config(app, win_config) {
+            Ok(builder) => match builder.build() {
+                Ok(window) => {
+                    attach_main_window_handlers(app, &window);
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+                Err(e) => {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        logger::warn(app, &st, "TRAY", &format!("{source}: failed to build main window: {e}"));
+                    }
+                }
+            },
+            Err(e) => {
+                if let Some(st) = app.try_state::<AppState>() {
+                    logger::warn(app, &st, "TRAY", &format!("{source}: failed to create window builder: {e}"));
+                }
             }
         }
-    } else {
-        let _ = window.show();
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-        // Tell the frontend the window is back so it can resume/repair
-        // anything that pauses (or loses its WebGL context) while natively
-        // hidden — notably the 3D skin preview.
-        let _ = app.emit("launcher-shown", ());
+    } else if let Some(st) = app.try_state::<AppState>() {
+        logger::warn(app, &st, "TRAY", &format!("{source}: no window config found to recreate main window"));
     }
 }
 
@@ -397,71 +479,7 @@ pub fn run() {
             // CloseRequested handler below.
             let app_handle = app.handle();
             if let Some(window) = app_handle.get_webview_window("main") {
-                // The window is declared in tauri.conf.json rather than
-                // built here, and on Linux (GTK) that path doesn't always
-                // pick up the bundle's app icon for the *window* itself —
-                // only for the packaged binary/.desktop entry. Window
-                // managers and things like GNOME's System Monitor / Task
-                // Manager that read the live window's icon (rather than
-                // resolving it through desktop-file/icon-theme lookup) fall
-                // back to a generic one in that case. Setting it explicitly
-                // at startup, the same icon already used for the tray and
-                // the bundle, makes sure the running process shows up with
-                // ZeroLauncher's actual icon and name everywhere, not just
-                // in places that happen to resolve it through the app's
-                // installed .desktop/exe metadata.
-                if let Ok(window_icon) = Image::from_bytes(include_bytes!("../icons/icon.png")) {
-                    let _ = window.set_icon(window_icon);
-                }
-                let window_clone = window.clone();
-                let app_handle_clone = app_handle.clone();
-                window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        let state = app_handle_clone.state::<AppState>();
-                        let (should_hide, notify_tray) = {
-                            let mut settings = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-                            let running = state.running_instances.lock().unwrap_or_else(|e| e.into_inner())
-                                .values()
-                                .any(|info| info.running);
-                            // Window Behavior → "On Launcher Close": hide to
-                            // tray instead of quitting when either a game is
-                            // running (the classic case — don't lose track of
-                            // it), or "always hide to tray" is on regardless
-                            // of whether anything's running. Either way this
-                            // only applies if the tray icon actually exists.
-                            let should_hide = settings.enable_system_tray
-                                && settings.on_launcher_close == "tray"
-                                && (running || settings.always_hide_to_tray);
-                            let notify_tray = should_hide && !settings.tray_notification_shown;
-                            if notify_tray {
-                                settings.tray_notification_shown = true;
-                            }
-                            (should_hide, notify_tray)
-                        };
-                        logger::debug(
-                            &app_handle_clone,
-                            &state,
-                            "WINDOW",
-                            &format!("CloseRequested on main window: hide_to_tray={should_hide}, first_tray_notice={notify_tray}"),
-                        );
-                        if should_hide {
-                            api.prevent_close();
-                            let _ = window_clone.hide();
-                            commands::trim_memory();
-                            if notify_tray {
-                                state.save_settings_to_disk();
-                                use tauri_plugin_notification::NotificationExt;
-                                let _ = app_handle_clone.notification()
-                                    .builder()
-                                    .title("Zero Launcher")
-                                    .body("Zero Launcher is running in the system tray. Click the tray icon to restore.")
-                                    .show();
-                            }
-                        }
-                    } else if let WindowEvent::Focused(false) = event {
-                        commands::trim_memory();
-                    }
-                });
+                attach_main_window_handlers(app_handle, &window);
             }
 
             Ok(())
@@ -639,6 +657,14 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             diagnostics::trace_run_event(app_handle, &event);
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
+                // code is None when triggered by the last window closing,
+                // and Some(...) when triggered by an explicit app.exit(0)
+                // (e.g. from the tray "Quit" menu item).
+                if code.is_none() && should_hide_to_tray(app_handle) {
+                    api.prevent_exit();
+                }
+            }
             // Fires on every way the app can shut down (last window closed,
             // app.exit(0) from the tray "Quit" item, OS session end, etc).
             // Without this the Discord IPC pipe was only ever torn down by
