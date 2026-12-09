@@ -3052,11 +3052,12 @@ pub async fn launch_minecraft(
             false
         };
 
-        // Settings → Window Behavior → "On Minecraft Close". Skipped for
-        // the "quit" action specifically when the game crashed — closing
-        // the launcher out from under a crash report before the user's
-        // even seen it would defeat the point of showing one.
-        if !(crashed && state_done.settings.lock().unwrap_or_else(|e| e.into_inner()).on_game_close == "quit") {
+        // Settings → Window Behavior → "On Minecraft Close". When the game
+        // crashed, always restore the launcher from tray so the user sees the
+        // crash report (and doesn't get the launcher quit out from under it).
+        if crashed {
+            crate::show_or_recreate_main_window(&app_done);
+        } else {
             apply_on_game_close_action(&app_done);
         }
     });

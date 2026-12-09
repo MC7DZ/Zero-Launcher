@@ -15994,6 +15994,8 @@ function populateSettingsUI() {
   if (crashAnalysisChk) crashAnalysisChk.checked = !!settings.enable_crash_analysis;
   const autoOpenConsoleChk = document.getElementById('setting-auto-open-console');
   if (autoOpenConsoleChk) autoOpenConsoleChk.checked = !!settings.auto_open_console_on_launch;
+  const openLogWhenCrashChk = document.getElementById('setting-open-log-when-crash');
+  if (openLogWhenCrashChk) openLogWhenCrashChk.checked = !!settings.open_log_when_crash;
 
   // Network
   const networkModeSelect = document.getElementById('setting-network-mode');
@@ -16462,6 +16464,8 @@ function collectSettingsFromUI() {
   if (crashAnalysisChk) settings.enable_crash_analysis = crashAnalysisChk.checked;
   const autoOpenConsoleChk = document.getElementById('setting-auto-open-console');
   if (autoOpenConsoleChk) settings.auto_open_console_on_launch = autoOpenConsoleChk.checked;
+  const openLogWhenCrashChk = document.getElementById('setting-open-log-when-crash');
+  if (openLogWhenCrashChk) settings.open_log_when_crash = openLogWhenCrashChk.checked;
 
   // Network
   const modrinthTokenInp2 = document.getElementById('setting-modrinth-api-token');
@@ -16807,6 +16811,7 @@ function initSettings() {
     'setting-crash-report-enabled', 'setting-crash-webhook-url', 'setting-ui-watchdog',
     'setting-crash-analysis',
     'setting-auto-open-console',
+    'setting-open-log-when-crash',
     'setting-hardware-acceleration',
     'setting-network-mode',
     'setting-modrinth-api-token', 'setting-curseforge-api-key',
@@ -17341,6 +17346,7 @@ function initSettings() {
           ui_watchdog_enabled: true,
           enable_crash_analysis: false,
           auto_open_console_on_launch: false,
+          open_log_when_crash: false,
         };
         // Preserve non-UI fields from current settings
         Object.assign(settings, defaultSettings);
@@ -18031,6 +18037,7 @@ const SETTINGS_SEARCH_CATALOG = [
   // Experimental
   { label: 'Crash Diagnostics & Auto-Troubleshoot', keywords: 'crash diagnostics troubleshoot automatic analysis error scan fix', section: 'experimental', sectionLabel: 'Experimental', targetId: 'setting-crash-analysis' },
   { label: 'Auto Open Game Console on Launch', keywords: 'auto open console game log output window live terminal', section: 'experimental', sectionLabel: 'Experimental', targetId: 'setting-auto-open-console' },
+  { label: 'Open Log When Crash', keywords: 'open log when crash terminal console error output', section: 'experimental', sectionLabel: 'Experimental', targetId: 'setting-open-log-when-crash' },
   { label: 'IP Protocol (Network)', keywords: 'network ipv4 ipv6 automatic protocol internet connection dual stack', section: 'network', sectionLabel: 'Network', targetId: 'setting-network-mode' },
 
   { label: 'Modrinth API Token', keywords: 'api apis modrinth token personal access key provider', section: 'apis', sectionLabel: 'APIs', targetId: 'setting-modrinth-api-token' },
@@ -21497,6 +21504,11 @@ function showCrashDialog(report) {
   if (!report) return;
   const name = report.instance_name || report.version_id || 'Your game';
   const versionId = report.version_id;
+  if (settings && settings.open_log_when_crash && versionId && api.openInstanceConsoleWindow) {
+    api.openInstanceConsoleWindow(versionId, name).catch((e) => {
+      console.error('Failed to open instance console window:', e);
+    });
+  }
   const actions = [];
   if (versionId && api.openInstanceConsoleWindow) {
     actions.push({

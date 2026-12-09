@@ -489,6 +489,10 @@ pub struct LauncherSettings {
     /// instance is doing instead of staring at "LAUNCHING…".
     #[serde(default)]
     pub auto_open_console_on_launch: bool,
+    /// Automatically open the instance's terminal/console window when it
+    /// crashes so the user can inspect the log immediately.
+    #[serde(default)]
+    pub open_log_when_crash: bool,
 
     // Crash reporting / freeze watchdog
     /// Auto-reload the UI when it stops responding (see `watchdog.rs`).
@@ -741,6 +745,7 @@ impl Default for LauncherSettings {
 
             enable_crash_analysis: false,
             auto_open_console_on_launch: false,
+            open_log_when_crash: false,
 
             ui_watchdog_enabled: true,
             crash_report_enabled: true,
