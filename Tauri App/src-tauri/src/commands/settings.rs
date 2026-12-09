@@ -106,6 +106,16 @@ pub async fn update_discord_presence(
     mc_version: Option<String>,
 ) -> Result<(), String> {
     let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (playing_instance, mc_version) = if playing_instance.is_some() {
+        (playing_instance, mc_version)
+    } else {
+        let running = state.running_instances.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(inst) = running.values().find(|i| i.running) {
+            (Some(inst.name.clone()), Some(inst.minecraft_version.clone()))
+        } else {
+            (None, None)
+        }
+    };
     // Discord's IPC socket calls are blocking (connect can take seconds when
     // Discord is missing or hung). Run them on the blocking pool so they
     // never occupy an async worker thread that IPC replies depend on.
