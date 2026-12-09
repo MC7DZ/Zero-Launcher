@@ -2430,9 +2430,7 @@ body.screenshot-lightbox-open {
 }
 
 .creator-option-card.disabled {
-  opacity: 0.45;
   cursor: not-allowed;
-  filter: grayscale(0.2);
 }
 
 /* ── OneClient card: light blue gradient + its own logo ── */
