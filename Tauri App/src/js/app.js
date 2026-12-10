@@ -2639,6 +2639,10 @@ function initDownloadWidget() {
   function closeFilesWindow() {
     if (!filesPanel) return;
     filesWindowCardId = null;
+    if (refreshFilesRaf) {
+      cancelAnimationFrame(refreshFilesRaf);
+      refreshFilesRaf = null;
+    }
     filesPanel.classList.remove('dl-files-open');
     setTimeout(() => {
       if (!isFilesWindowOpen()) {
