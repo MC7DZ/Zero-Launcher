@@ -1,9 +1,45 @@
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 use serde::Serialize;
 use tauri::State;
 use crate::models::ModInfo;
 use crate::state::AppState;
+
+type ModCacheKey = (u64, SystemTime);
+static MOD_METADATA_CACHE: OnceLock<Mutex<HashMap<PathBuf, (ModCacheKey, ModInfo)>>> = OnceLock::new();
+
+fn mod_cache() -> &'static Mutex<HashMap<PathBuf, (ModCacheKey, ModInfo)>> {
+    MOD_METADATA_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn read_mod_metadata_cached(path: &PathBuf, file_name: &str, enabled: bool) -> ModInfo {
+    let meta_key = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| m.modified().ok().map(|mtime| (m.len(), mtime)));
+
+    if let Some(key) = meta_key {
+        if let Ok(cache) = mod_cache().lock() {
+            if let Some((cached_key, cached_info)) = cache.get(path) {
+                if *cached_key == key && cached_info.enabled == enabled {
+                    return cached_info.clone();
+                }
+            }
+        }
+    }
+
+    let info = read_mod_metadata(path, file_name, enabled);
+
+    if let Some(key) = meta_key {
+        if let Ok(mut cache) = mod_cache().lock() {
+            cache.insert(path.clone(), (key, info.clone()));
+        }
+    }
+
+    info
+}
 
 /// List all mods in the mods directory for a given game directory.
 #[tauri::command]
@@ -14,7 +50,9 @@ pub async fn list_mods(
     let game_dir = directory
         .map(PathBuf::from)
         .unwrap_or_else(|| state.settings.lock().unwrap_or_else(|e| e.into_inner()).resolved_game_directory());
-    Ok(list_mods_in_dir(&game_dir))
+    tokio::task::spawn_blocking(move || list_mods_in_dir(&game_dir))
+        .await
+        .map_err(|e| format!("Failed to scan mods: {e}"))
 }
 
 /// Synchronous helper shared with `crash_analysis` (which runs off the
@@ -30,23 +68,59 @@ pub fn list_mods_in_dir(game_dir: &PathBuf) -> Vec<ModInfo> {
         Err(_) => return Vec::new(),
     };
 
-    let mut mods = Vec::new();
+    let targets: Vec<(PathBuf, String, bool)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let is_jar = file_name.ends_with(".jar");
+            let is_disabled = file_name.ends_with(".jar.disabled");
+            if !is_jar && !is_disabled {
+                return None;
+            }
+            Some((path, file_name, !is_disabled))
+        })
+        .collect();
 
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-
-        // Only process .jar and .jar.disabled files
-        let is_jar = file_name.ends_with(".jar");
-        let is_disabled = file_name.ends_with(".jar.disabled");
-        if !is_jar && !is_disabled {
-            continue;
-        }
-
-        let enabled = !is_disabled;
-        let mod_info = read_mod_metadata(&path, &file_name, enabled);
-        mods.push(mod_info);
+    if targets.is_empty() {
+        return Vec::new();
     }
+
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(targets.len())
+        .max(1);
+
+    let mut mods = if workers <= 1 || targets.len() < 4 {
+        targets
+            .iter()
+            .map(|(path, file_name, enabled)| read_mod_metadata_cached(path, file_name, *enabled))
+            .collect::<Vec<_>>()
+    } else {
+        let chunk_size = (targets.len() + workers - 1) / workers;
+        std::thread::scope(|s| {
+            let handles: Vec<_> = targets
+                .chunks(chunk_size)
+                .map(|chunk| {
+                    s.spawn(move || {
+                        chunk
+                            .iter()
+                            .map(|(path, file_name, enabled)| read_mod_metadata_cached(path, file_name, *enabled))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+
+            let mut all = Vec::with_capacity(targets.len());
+            for h in handles {
+                if let Ok(part) = h.join() {
+                    all.extend(part);
+                }
+            }
+            all
+        })
+    };
 
     mods.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     mods
