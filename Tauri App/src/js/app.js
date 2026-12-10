@@ -20437,7 +20437,7 @@ function initCustomTitlebar() {
   //    so the two never run together.
   const isLinuxWebview = /Linux/i.test(navigator.userAgent) && !/Android/i.test(navigator.userAgent);
   if (isLinuxWebview) {
-    const manualDragTargets = [dragArea, document.querySelector('.sl-drag')].filter(Boolean);
+    const manualDragTargets = [titlebar, dragArea, document.querySelector('.sl-drag')].filter(Boolean);
     manualDragTargets.forEach(el => {
       el.removeAttribute('data-tauri-drag-region');
       el.querySelectorAll('[data-tauri-drag-region]').forEach(c => c.removeAttribute('data-tauri-drag-region'));

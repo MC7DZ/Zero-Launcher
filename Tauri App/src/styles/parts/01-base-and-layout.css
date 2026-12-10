@@ -162,6 +162,7 @@ input, textarea, select, [contenteditable="true"] {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  padding-top: 38px;
   background: transparent;
   border-radius: var(--radius, 12px);
   overflow: hidden;
@@ -249,8 +250,11 @@ input, textarea, select, [contenteditable="true"] {
   padding: 0 0 0 16px;
   background: transparent;
   user-select: none;
-  position: relative;
-  z-index: 99999;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1000000;
   flex-shrink: 0;
 }
 

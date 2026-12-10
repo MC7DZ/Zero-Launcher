@@ -216,6 +216,24 @@
     </div>
   </div>
 
+  <!-- ═══ Custom Title Bar ═══ -->
+  <div id="custom-titlebar" data-tauri-drag-region>
+    <div class="titlebar-drag-area" data-tauri-drag-region>
+      <span class="titlebar-title-text" data-tauri-drag-region>Zero Launcher</span>
+    </div>
+    <div class="titlebar-controls">
+      <button id="titlebar-minimize" class="titlebar-btn" title="Minimize">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="6" x2="10" y2="6"/></svg>
+      </button>
+      <button id="titlebar-maximize" class="titlebar-btn" title="Maximize">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
+      </button>
+      <button id="titlebar-close" class="titlebar-btn titlebar-btn-close" title="Close">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
+      </button>
+    </div>
+  </div>
+
   <!-- Unified Background System -->
   <div id="bg-container">
     <div id="bg-image-layer"></div>
@@ -235,24 +253,6 @@
     <div class="window-resize-handle window-resize-ne" data-direction="NorthEast"></div>
     <div class="window-resize-handle window-resize-sw" data-direction="SouthWest"></div>
     <div class="window-resize-handle window-resize-se" data-direction="SouthEast"></div>
-
-    <!-- ═══ Custom Title Bar ═══ -->
-    <div id="custom-titlebar" data-tauri-drag-region>
-      <div class="titlebar-drag-area" data-tauri-drag-region>
-        <span class="titlebar-title-text" data-tauri-drag-region>Zero Launcher</span>
-      </div>
-      <div class="titlebar-controls">
-        <button id="titlebar-minimize" class="titlebar-btn" title="Minimize">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2" y1="6" x2="10" y2="6"/></svg>
-        </button>
-        <button id="titlebar-maximize" class="titlebar-btn" title="Maximize">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="8" height="8" rx="1.5"/></svg>
-        </button>
-        <button id="titlebar-close" class="titlebar-btn titlebar-btn-close" title="Close">
-          <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"/><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"/></svg>
-        </button>
-      </div>
-    </div>
 
     <!-- ═══ Top Bar Header (Floating Island) ═══ -->
     <header id="top-bar" data-tauri-drag-region>
