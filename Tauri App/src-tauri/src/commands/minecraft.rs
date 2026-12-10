@@ -993,6 +993,7 @@ pub async fn install_minecraft(
                     max_ram_mb: old_instance.as_ref().and_then(|i| i.max_ram_mb),
                     jvm_args: old_instance.as_ref().and_then(|i| i.jvm_args.clone()),
                     always_offline: old_instance.as_ref().map(|i| i.always_offline).unwrap_or(false),
+                    icon: old_instance.as_ref().and_then(|i| i.icon.clone()),
                 };
 
                 {
@@ -1599,6 +1600,7 @@ pub async fn install_minecraft(
         max_ram_mb: old_instance.as_ref().and_then(|i| i.max_ram_mb),
         jvm_args: old_instance.as_ref().and_then(|i| i.jvm_args.clone()),
         always_offline: old_instance.as_ref().map(|i| i.always_offline).unwrap_or(false),
+        icon: old_instance.as_ref().and_then(|i| i.icon.clone()),
     };
 
     // Save instance to state
@@ -1885,6 +1887,7 @@ pub async fn launch_minecraft(
             max_ram_mb: None,
             jvm_args: None,
             always_offline: false,
+            icon: None,
         };
 
         {
@@ -3211,6 +3214,7 @@ fn accumulate_playtime(state: &AppState, version_id: &str, started_at: &str) {
             max_ram_mb: None,
             jvm_args: None,
             always_offline: false,
+            icon: None,
         };
         instances.push(new_inst);
     }
@@ -3799,6 +3803,12 @@ pub async fn delete_installed_version(
 
     {
         let mut instances = state.instances.lock().unwrap_or_else(|e| e.into_inner());
+        // The instance's own icon file goes with it.
+        for gone in instances.iter().filter(|i| i.version_id == version_id) {
+            if let Some(icon) = gone.icon.as_deref() {
+                let _ = std::fs::remove_file(icon);
+            }
+        }
         instances.retain(|i| i.version_id != version_id);
     }
     state.save_instances();

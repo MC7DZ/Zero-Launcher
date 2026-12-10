@@ -42,6 +42,7 @@ import defaultOfflineSkin from '../assets/default-offline-skin.png';
 // skin" (Anonymous Skin mode, offline fallback).
 import unknownSkin from '../assets/unknown-skin.png';
 import { initInstanceCreator } from './instanceCreator.js';
+import { toSquarePngDataUrl, fileToLibraryIcon, renderLibraryButtons, iconFileUrl } from './iconUtils.js';
 import { createDownloadFilesPanel } from './downloadFilesPanel.js';
 let creatorApi = null;
 // ── Native Click Sound Engine ──
@@ -286,6 +287,92 @@ let lastDownloadActivityTime = 0;
 function loaderIcon(loader) {
   const key = (loader || 'vanilla').toLowerCase();
   return LOADER_ICONS[key] || LOADER_ICONS.vanilla;
+}
+
+// The icon to show for an instance: its own icon if it has one, otherwise the
+// loader logo. `withFolderIcon` additionally tries an `icon.png` inside the
+// instance folder (older installs) before giving up — callers that use it must
+// add an onerror fallback, see instanceIconErrAttr().
+function instanceIconSrc(inst, withFolderIcon) {
+  const fallback = loaderIcon(inst && inst.loader);
+  const toUrl = window.__TAURI__?.core?.convertFileSrc;
+  if (!inst || typeof toUrl !== 'function') return fallback;
+  try {
+    if (inst.icon) return toUrl(inst.icon);
+    if (withFolderIcon && inst.directory) return toUrl(inst.directory + '/icon.png');
+  } catch (_) { /* fall through to the loader logo */ }
+  return fallback;
+}
+
+// onerror attribute (for innerHTML templates) that swaps a missing/broken
+// instance icon back to the loader logo.
+function instanceIconErrAttr(loader) {
+  return `onerror="this.onerror=null;this.src='${loaderIcon(loader)}'"`;
+}
+
+// Same fallback for an <img> element built in code.
+function setInstanceIconOnImg(img, inst) {
+  const fallback = loaderIcon(inst && inst.loader);
+  img.onerror = () => { img.onerror = null; img.src = fallback; };
+  img.src = instanceIconSrc(inst);
+}
+
+async function setInstanceIconFromDataUrl(versionId, dataUrl) {
+  const png = await toSquarePngDataUrl(dataUrl);
+  return api.setInstanceIcon(versionId, { dataUrl: png });
+}
+
+async function setInstanceIconFromUrl(versionId, url) {
+  const dataUrl = await api.fetchRemoteIcon(url);
+  return setInstanceIconFromDataUrl(versionId, dataUrl);
+}
+
+// Discover → "Install modpack" downloads the pack first and then hands it to
+// the creator's import step, which has no idea where the pack came from. This
+// remembers the modpack's project icon (keyed by the downloaded file) so the
+// imported instance can get it.
+let pendingModpackIcon = null;
+
+async function applyPendingModpackIcon(filePath, importResult) {
+  const pending = pendingModpackIcon;
+  if (!pending || !pending.url) return;
+  // Same downloaded file (compare by file name so path formatting can't break it).
+  const baseName = (p) => String(p || '').split(/[\\/]/).pop();
+  if (pending.filePath !== filePath && baseName(pending.filePath) !== baseName(filePath)) return;
+  pendingModpackIcon = null;
+  const versionId = importResult && importResult.instance && importResult.instance.version_id;
+  if (!versionId) return;
+  try {
+    await setInstanceIconFromUrl(versionId, pending.url.replace(/^http:\/\//i, 'https://'));
+  } catch (e) {
+    console.warn('Could not set the modpack icon:', e);
+    showToast('Installed, but the modpack icon could not be copied: ' + e, 'warning');
+  }
+}
+
+// Icon chosen in the Edit Instance dialog, applied on Save:
+// undefined = unchanged, null = reset to the loader logo, { libraryId } = an icon from the library.
+let pendingEditIcon;
+let refreshEditIconLibrary = () => {};
+
+async function applyPendingEditIcon(versionId) {
+  const pending = pendingEditIcon;
+  pendingEditIcon = undefined;
+  if (pending === undefined) return;
+  try {
+    if (pending === null) await api.setInstanceIcon(versionId, {});
+    else await api.setInstanceIcon(versionId, { libraryId: pending.libraryId });
+  } catch (e) {
+    showToast('Could not change the icon: ' + e, 'error');
+  }
+}
+
+// The running-instances list comes from the process tracker and only has a
+// few fields (no icon), so the full instance record is looked up by id.
+function fullInstanceFor(info) {
+  if (!info) return info;
+  const full = getInstances().find(i => i.version_id === info.version_id);
+  return full ? { ...info, ...full } : info;
 }
 
 function loaderLabel(loader) {
@@ -606,6 +693,15 @@ const api = {
       },
     }),
   getModpackInfo: (directory) => invoke('get_modpack_info', { directory: directory || null }),
+  // Per-instance icon. `opts` is { dataUrl } (a PNG data: URL), { preset } (a
+  // built-in loader icon name) or empty to clear the icon.
+  setInstanceIcon: (versionId, opts) => invoke('set_instance_icon', {
+    versionId,
+    dataUrl: (opts && opts.dataUrl) || null,
+    preset: (opts && opts.preset) || null,
+    libraryId: (opts && opts.libraryId) || null,
+  }),
+  fetchRemoteIcon: (url) => invoke('fetch_remote_icon', { url }),
   onModpackImportProgress: (cb) => listen('modpack-import-progress', cb),
   onGenericDownloadProgress: (cb) => listen('generic-download-progress', cb),
   // Each instance install has its own id, so several can run at once and be
@@ -5132,7 +5228,7 @@ function renderInstanceList() {
 
     const loaderStr = loaderLabel(inst.loader);
     card.innerHTML = `
-      <div class="inst-icon"><img src="${loaderIcon(inst.loader)}" alt="${loaderStr}" draggable="false" loading="lazy" /></div>
+      <div class="inst-icon"><img src="${instanceIconSrc(inst, true)}" ${instanceIconErrAttr(inst.loader)} alt="${loaderStr}" draggable="false" loading="lazy" /></div>
       <div class="inst-body">
         <div class="inst-header">
           <div class="inst-name">${inst.name || inst.version_id}${inst.missing_jar ? ' <span class="sv-warn">⚠</span>' : ''}</div>
@@ -5727,12 +5823,12 @@ function selectInstance(id) {
   document.getElementById('play-status-panel')?.classList.add('hidden');
 
   if (iconEl) {
-    const newSrc = loaderIcon(inst.loader);
+    const newSrc = instanceIconSrc(inst, true);
     const existingImg = iconEl.querySelector('img');
     if (existingImg && existingImg.getAttribute('src') === newSrc) {
       // Icon already matches — do not replace DOM to prevent image flicker
     } else {
-      iconEl.innerHTML = `<img src="${newSrc}" alt="${loaderLabel(inst.loader)}" draggable="false" />`;
+      iconEl.innerHTML = `<img src="${newSrc}" ${instanceIconErrAttr(inst.loader)} alt="${loaderLabel(inst.loader)}" draggable="false" />`;
     }
   }
 
@@ -6424,6 +6520,19 @@ function initInstanceActions() {
                 console.warn('Could not set initial instance settings:', e);
               }
             }
+            // The icon picked in step 5 of the creator ("Default" = loader logo).
+            const pickedIcon = opts.icon;
+            try {
+              if (pickedIcon && pickedIcon.type === 'custom' && pickedIcon.dataUrl) {
+                await setInstanceIconFromDataUrl(result.version_id, pickedIcon.dataUrl);
+              } else if (pickedIcon && pickedIcon.type === 'library' && pickedIcon.value) {
+                await api.setInstanceIcon(result.version_id, { libraryId: pickedIcon.value });
+              } else if (pickedIcon && pickedIcon.type === 'preset' && pickedIcon.value && pickedIcon.value !== 'default') {
+                await api.setInstanceIcon(result.version_id, { preset: pickedIcon.value });
+              }
+            } catch (e) {
+              console.warn('Could not set the instance icon:', e);
+            }
           }
           await refreshInstances();
           showToast('Instance installed!', 'success');
@@ -6501,6 +6610,7 @@ function initInstanceActions() {
           useCustomDir ? customDir : null,
           skipAssets
         );
+        await applyPendingModpackIcon(filePath, result);
         await refreshInstances();
         renderInstanceList();
         if (result && result.instance && result.instance.version_id) {
@@ -6670,6 +6780,10 @@ function initInstanceActions() {
     if (!inst) return;
 
     document.getElementById('edit-inst-name').value = inst.name || inst.version_id;
+    pendingEditIcon = undefined;
+    const editIconPreview = document.getElementById('edit-inst-icon-preview');
+    if (editIconPreview) setInstanceIconOnImg(editIconPreview, inst);
+    refreshEditIconLibrary();
     // Permanent, read-only instance ID (never sent back on save).
     const idInput = document.getElementById('edit-inst-id');
     if (idInput) idInput.value = inst.id || '';
@@ -6726,6 +6840,48 @@ function initInstanceActions() {
     document.getElementById('btn-edit-instance')?.classList.remove('is-open');
   }
   document.getElementById('btn-cancel-edit-instance').addEventListener('click', closeEditInstanceOverlay);
+  {
+    const iconFile = document.getElementById('edit-inst-icon-file');
+    const iconPreview = document.getElementById('edit-inst-icon-preview');
+    const iconGrid = document.getElementById('edit-inst-icon-library');
+    const iconAddBtn = document.getElementById('btn-edit-inst-icon-change');
+    const setPreview = (src) => { if (iconPreview) { iconPreview.onerror = null; iconPreview.src = src; } };
+
+    // Every icon ever added is offered again here; click one to use it.
+    refreshEditIconLibrary = (activeId) => renderLibraryButtons(iconGrid, {
+      activeId: activeId || null,
+      onPick: (icon, btn) => {
+        iconGrid.querySelectorAll('.creator-icon-option').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        pendingEditIcon = { libraryId: icon.id };
+        setPreview(iconFileUrl(icon.path));
+      },
+      onRemoved: (icon) => {
+        if (pendingEditIcon && pendingEditIcon.libraryId === icon.id) pendingEditIcon = undefined;
+      },
+    });
+
+    iconAddBtn?.addEventListener('click', () => { if (iconFile) { iconFile.multiple = true; iconFile.click(); } });
+    iconFile?.addEventListener('change', async () => {
+      const files = Array.from(iconFile.files || []);
+      iconFile.value = '';
+      let last = null;
+      for (const file of files) {
+        try { last = await fileToLibraryIcon(file); } catch (e) { showToast('Could not read that image', 'error'); }
+      }
+      if (last) {
+        pendingEditIcon = { libraryId: last.id };
+        setPreview(iconFileUrl(last.path));
+        await refreshEditIconLibrary(last.id);
+      }
+    });
+    document.getElementById('btn-edit-inst-icon-reset')?.addEventListener('click', () => {
+      pendingEditIcon = null;
+      iconGrid?.querySelectorAll('.creator-icon-option').forEach(b => b.classList.remove('active'));
+      const inst = getInstances().find(i => i.version_id === selectedInstanceId);
+      setPreview(loaderIcon(inst && inst.loader));
+    });
+  }
   document.getElementById('btn-cancel-edit-instance-2').addEventListener('click', closeEditInstanceOverlay);
   document.getElementById('btn-save-edit-instance').addEventListener('click', async () => {
     if (!selectedInstanceId) return;
@@ -6773,6 +6929,7 @@ function initInstanceActions() {
         // Nothing that requires a reinstall changed — update metadata & advanced settings
         const updated = await api.updateInstance(selectedInstanceId, name || null, loaderVersion || 'latest', javaPath, minRamMb, maxRamMb, jvmArgs, newLoader, newMcVersion, alwaysOffline);
         if (updated && updated.version_id) keepId = updated.version_id;
+        await applyPendingEditIcon(keepId);
       } else {
         // Minecraft version and/or loader changed — reinstall with new version
         closeEditInstanceOverlay();
@@ -6784,6 +6941,7 @@ function initInstanceActions() {
         try {
           await api.updateInstance(newInstance.version_id, name || null, loaderVersion || 'latest', javaPath, minRamMb, maxRamMb, jvmArgs, newLoader, newMcVersion, alwaysOffline);
         } catch (_) {}
+        await applyPendingEditIcon(newInstance.version_id);
         // DO NOT call deleteInstalledVersion: install_minecraft with old_version_id
         // already safely replaced old_version_id and protected shared vanilla folders!
         // The old id is gone for good — forget any "show this vanilla version"
@@ -6880,7 +7038,7 @@ async function openCreateShortcutModal() {
   if (subEl) subEl.textContent = `${inst.minecraft_version || inst.version_id} • ${loaderStr}`;
 
   if (iconImg) {
-    iconImg.src = loaderIcon(inst.loader);
+    setInstanceIconOnImg(iconImg, inst);
     iconImg.alt = loaderLabel(inst.loader);
   }
 
@@ -10692,6 +10850,7 @@ async function confirmModpackImport() {
       useCustomDir,
       useCustomDir ? customDir : null
     );
+    await applyPendingModpackIcon(modpackImportState.filePath, result);
     modpackImportTaskRunning = false;
     closeModpackImportOverlay();
     await refreshInstances();
@@ -14031,6 +14190,9 @@ async function installDiscoverModpack(hit, opt, downloadBtn, customDirectory) {
     }
     if (dlWidgetGeneric) dlWidgetGeneric.end(dlId, true, `Downloaded ${hit.title}`);
 
+    // Remember the modpack's own icon so the imported instance gets it.
+    pendingModpackIcon = hit.icon_url ? { filePath: tempPath, url: hit.icon_url } : null;
+
     // Open the new Modpack Extractor (step 1c) in the Create Instance menu
     if (creatorApi && creatorApi.openModpackImportSection) {
       creatorApi.openModpackImportSection(tempPath);
@@ -14076,6 +14238,7 @@ async function installDiscoverModpack(hit, opt, downloadBtn, customDirectory) {
     if (!cleanName) cleanName = hit.title || 'Modpack';
 
     const result = await api.importModpack(tempPath, cleanName, !!customDirectory, customDirectory || null);
+    await applyPendingModpackIcon(tempPath, result);
 
     await refreshInstances();
     renderInstanceList();
@@ -17364,7 +17527,7 @@ async function renderShortcutsPanel() {
       const iconWrap = document.createElement('div');
       iconWrap.className = 'shortcut-row-icon';
       const img = document.createElement('img');
-      img.src = loaderIcon(sc.loader);
+      setInstanceIconOnImg(img, { loader: sc.loader, icon: sc.icon });
       img.alt = '';
       iconWrap.appendChild(img);
 
@@ -17838,7 +18001,7 @@ async function renderHiddenInstancesSettings() {
     const metaBits = [loaderStr, inst && inst.minecraft_version ? inst.minecraft_version : null]
       .filter(Boolean).join(' • ');
     row.innerHTML = `
-      <div class="inst-icon"><img src="${loaderIcon(inst ? inst.loader : 'vanilla')}" alt="${loaderStr || 'Vanilla'}" draggable="false" /></div>
+      <div class="inst-icon"><img src="${instanceIconSrc(inst || { loader: 'vanilla' })}" ${instanceIconErrAttr(inst ? inst.loader : 'vanilla')} alt="${loaderStr || 'Vanilla'}" draggable="false" /></div>
       <div class="inst-text">
         <div class="inst-name">${(inst && (inst.name || inst.version_id)) || versionId}</div>
         <div class="inst-version">${metaBits || versionId}${isAuto ? ' • auto-hidden vanilla version' : ''}</div>
@@ -17985,7 +18148,7 @@ function openRiOverflowMenu(moreBtn, hiddenInstances) {
     row.className = 'ri-overflow-row';
     row.dataset.versionId = inst.version_id;
     row.innerHTML = `
-      <span class="ri-btn-icon"><img src="${loaderIcon(inst.loader)}" alt="" draggable="false" /></span>
+      <span class="ri-btn-icon"><img src="${instanceIconSrc(fullInstanceFor(inst))}" ${instanceIconErrAttr(inst.loader)} alt="" draggable="false" /></span>
       <span class="ri-btn-label"><span class="ri-btn-status">Running</span> <span class="ri-btn-name">${inst.name || inst.version_id}</span></span>
       <span class="ri-btn-caret">⌄</span>
     `;
@@ -18047,7 +18210,7 @@ function renderRunningInstancesPanel() {
     btn.dataset.name = inst.name || inst.version_id;
     btn.classList.toggle('is-open', openRiDropdownId === inst.version_id);
     btn.innerHTML = `
-      <span class="ri-btn-icon"><img src="${loaderIcon(inst.loader)}" alt="" draggable="false" /></span>
+      <span class="ri-btn-icon"><img src="${instanceIconSrc(fullInstanceFor(inst))}" ${instanceIconErrAttr(inst.loader)} alt="" draggable="false" /></span>
       <span class="ri-btn-label"><span class="ri-btn-status">Running</span> <span class="ri-btn-name">${inst.name || inst.version_id}</span></span>
       <span class="ri-btn-caret">⌄</span>
     `;

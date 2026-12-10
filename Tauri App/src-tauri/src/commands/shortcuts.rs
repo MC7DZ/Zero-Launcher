@@ -13,6 +13,40 @@ pub const ICON_NEOFORGE: &[u8] = include_bytes!("../../icons/loaders/neoforge.pn
 pub const ICON_QUILT: &[u8] = include_bytes!("../../icons/loaders/quilt.png");
 pub const ICON_FALLBACK: &[u8] = include_bytes!("../../icons/shortcut.png");
 
+/// First 8 bytes of every PNG file. Icons are stored (and embedded into
+/// `.ico` files) as PNG, so anything else is rejected rather than producing
+/// a broken shortcut icon.
+const PNG_MAGIC: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+/// Upper bound for an icon we accept or download (5 MB).
+const MAX_ICON_BYTES: usize = 5 * 1024 * 1024;
+
+/// Where per-instance icons live: `<Zero Launcher>/icons/instance-icons/`.
+fn instance_icon_dir() -> PathBuf {
+    crate::first_run_setup::install_dir().join("icons").join("instance-icons")
+}
+
+/// The instance's own icon as PNG bytes, if it has one and the file is still
+/// there and valid.
+fn read_instance_icon_bytes(instance: &crate::models::InstalledInstance) -> Option<Vec<u8>> {
+    let path = instance.icon.as_deref()?.trim();
+    if path.is_empty() {
+        return None;
+    }
+    fs::read(path).ok().filter(|b| b.starts_with(PNG_MAGIC))
+}
+
+fn builtin_loader_icon(name: &str) -> Option<&'static [u8]> {
+    match name.trim().to_lowercase().as_str() {
+        "fabric" => Some(ICON_FABRIC),
+        "forge" => Some(ICON_FORGE),
+        "neoforge" => Some(ICON_NEOFORGE),
+        "quilt" => Some(ICON_QUILT),
+        "vanilla" => Some(ICON_VANILLA),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CliLaunchArgs {
     /// The instance's current `version_id`. Shortcuts made by this version
@@ -283,6 +317,8 @@ pub struct ShortcutInfo {
     pub instance_name: String,
     pub minecraft_version: String,
     pub loader: String,
+    /// The instance's own icon (absolute PNG path), if it has one.
+    pub icon: Option<String>,
 }
 
 fn registry_path() -> PathBuf {
@@ -696,13 +732,14 @@ fn write_shortcut_files(
     let target_exe = get_launcher_exe();
     logger::debug(app, state, SRC, &format!("Shortcut target exe: {}", target_exe.display()));
 
-    // Icon (instance icon.png, else loader icon)
+    // Icon: the instance's own icon (set in the creator / from the modpack),
+    // else an `icon.png` inside its folder, else the loader logo.
     let instance = req.instance;
-    let mut custom_icon_bytes: Option<Vec<u8>> = None;
-    if !instance.directory.trim().is_empty() {
+    let mut custom_icon_bytes: Option<Vec<u8>> = read_instance_icon_bytes(instance);
+    if custom_icon_bytes.is_none() && !instance.directory.trim().is_empty() {
         let inst_icon_path = Path::new(&instance.directory).join("icon.png");
         if inst_icon_path.exists() {
-            custom_icon_bytes = fs::read(&inst_icon_path).ok();
+            custom_icon_bytes = fs::read(&inst_icon_path).ok().filter(|b| b.starts_with(PNG_MAGIC));
         }
     }
     let png_bytes: &[u8] = if let Some(ref bytes) = custom_icon_bytes {
@@ -1087,6 +1124,7 @@ pub async fn list_shortcuts(
                     .unwrap_or_else(|| if r.instance_id.is_empty() { r.instance_uid.clone() } else { r.instance_id.clone() }),
                 minecraft_version: inst.as_ref().map(|i| i.minecraft_version.clone()).unwrap_or_default(),
                 loader: inst.as_ref().map(|i| i.loader.clone()).unwrap_or_default(),
+                icon: inst.as_ref().and_then(|i| i.icon.clone()),
                 desktop: r.desktop_path.is_some(),
                 app_menu: r.app_menu_path.is_some(),
                 id: r.id,
@@ -1272,4 +1310,326 @@ pub async fn delete_instance_shortcuts(
 
     logger::info(&app, &state, SRC, &format!("Shortcut cleanup for '{instance_id}' finished: {removed} file(s) removed"));
     Ok(removed)
+}
+
+// ── Icon library ─────────────────────────────────────────────────────────
+// Every icon the user adds (creator, edit dialog, modpack icons) is also kept
+// in `<Zero Launcher>/icons/library/` so it can be picked again for any other
+// instance. Files are named by a hash of their bytes, so the same image is
+// only ever stored once.
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct LibraryIcon {
+    /// File name inside the library folder; pass it back as `library_id`.
+    pub id: String,
+    /// Absolute path of the PNG (the frontend turns it into a URL).
+    pub path: String,
+}
+
+fn icon_library_dir() -> PathBuf {
+    crate::first_run_setup::install_dir().join("icons").join("library")
+}
+
+/// Library ids are file names we generated ourselves: hex digits + `.png`.
+fn valid_library_id(id: &str) -> bool {
+    let Some(stem) = id.strip_suffix(".png") else { return false };
+    !stem.is_empty() && stem.len() <= 64 && stem.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Decodes a `data:` URL (or bare base64) that must hold a PNG.
+fn decode_png_data_url(url: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    let b64 = url.split_once(',').map(|(_, rest)| rest).unwrap_or(url);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("Invalid icon data: {e}"))?;
+    if bytes.len() > MAX_ICON_BYTES {
+        return Err("That icon is too large (max 5 MB).".to_string());
+    }
+    if !bytes.starts_with(PNG_MAGIC) {
+        return Err("The icon must be a PNG image.".to_string());
+    }
+    Ok(bytes)
+}
+
+/// Stores PNG bytes in the library (once) and returns the entry.
+fn library_add(bytes: &[u8]) -> Result<LibraryIcon, String> {
+    use std::hash::Hasher;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    hasher.write(bytes);
+    let id = format!("{:016x}{:08x}.png", hasher.finish(), bytes.len() as u32);
+    let dir = icon_library_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create icon library: {e}"))?;
+    let path = dir.join(&id);
+    if !path.is_file() {
+        fs::write(&path, bytes).map_err(|e| format!("Failed to save icon: {e}"))?;
+    }
+    Ok(LibraryIcon { id, path: path.to_string_lossy().to_string() })
+}
+
+/// All icons in the library, newest first.
+#[tauri::command]
+pub async fn list_icon_library() -> Result<Vec<LibraryIcon>, String> {
+    let dir = icon_library_dir();
+    let Ok(entries) = fs::read_dir(&dir) else { return Ok(Vec::new()) };
+    let mut items: Vec<(std::time::SystemTime, LibraryIcon)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !valid_library_id(&name) {
+            continue;
+        }
+        let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+        items.push((modified, LibraryIcon { id: name, path: entry.path().to_string_lossy().to_string() }));
+    }
+    items.sort_by(|a, b| b.0.cmp(&a.0));
+    Ok(items.into_iter().map(|(_, i)| i).collect())
+}
+
+/// Adds a PNG (as a `data:` URL) to the library.
+#[tauri::command]
+pub async fn add_icon_to_library(data_url: String) -> Result<LibraryIcon, String> {
+    let bytes = decode_png_data_url(&data_url)?;
+    library_add(&bytes)
+}
+
+/// Removes an icon from the library. Instances already using it keep their
+/// own copy, so nothing changes for them.
+#[tauri::command]
+pub async fn remove_icon_from_library(id: String) -> Result<(), String> {
+    if !valid_library_id(&id) {
+        return Err("Invalid icon id.".to_string());
+    }
+    let _ = fs::remove_file(icon_library_dir().join(&id));
+    Ok(())
+}
+
+/// Rewrites every existing shortcut of `instance` so its files pick up the
+/// instance's current icon (used after the icon changes).
+fn refresh_instance_shortcut_icons(
+    app: &tauri::AppHandle,
+    state: &AppState,
+    instance: &crate::models::InstalledInstance,
+) {
+    let mut records = registry_load();
+    let mut changed = false;
+    for rec in records.iter_mut() {
+        let belongs = (!rec.instance_uid.is_empty() && rec.instance_uid == instance.id)
+            || rec.instance_id == instance.version_id;
+        if !belongs {
+            continue;
+        }
+        let rec_id = rec.id.clone();
+        let rec_name = rec.name.clone();
+        let rec_account = rec.account_id.clone();
+        let rec_offline = rec.offline;
+        let old_desktop = rec.desktop_path.clone();
+        let old_app_menu = rec.app_menu_path.clone();
+        let written = write_shortcut_files(app, state, &WriteRequest {
+            id: &rec_id,
+            instance,
+            instance_id: &instance.version_id,
+            title: &rec_name,
+            account_id: rec_account.as_deref(),
+            offline: rec_offline,
+            want_desktop: old_desktop.is_some(),
+            want_app_menu: old_app_menu.is_some(),
+            old_desktop: old_desktop.as_deref(),
+            old_app_menu: old_app_menu.as_deref(),
+        });
+        match written {
+            Ok(w) => {
+                if old_desktop.is_some() {
+                    rec.desktop_path = w.desktop.map(|p| p.to_string_lossy().to_string()).or(old_desktop);
+                }
+                if old_app_menu.is_some() {
+                    rec.app_menu_path = w.app_menu.map(|p| p.to_string_lossy().to_string()).or(old_app_menu);
+                }
+                changed = true;
+                logger::info(app, state, SRC, &format!("Shortcut {rec_id} icon refreshed"));
+            }
+            Err(e) => {
+                logger::warn(app, state, SRC, &format!("Could not refresh icon of shortcut {rec_id}: {e}"));
+            }
+        }
+    }
+    if changed {
+        registry_save(&records);
+        #[cfg(target_os = "linux")]
+        refresh_desktop_database();
+    }
+}
+
+/// Gives an instance its own icon (or clears it).
+///
+/// * `data_url` — a PNG as a `data:` URL (the frontend converts whatever the
+///   user picked / the modpack provides to a square PNG first).
+/// * `preset` — the name of a built-in loader icon (`fabric`, `forge`, …).
+/// * neither — removes the custom icon, so the loader logo is used again.
+///
+/// The PNG is kept in `<Zero Launcher>/icons/instance-icons/`, the path is
+/// saved on the instance, and the instance's existing shortcuts are rewritten
+/// so Desktop / app-menu icons match. Returns the new icon path (or `None`).
+#[tauri::command]
+pub async fn set_instance_icon(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    version_id: String,
+    data_url: Option<String>,
+    preset: Option<String>,
+    library_id: Option<String>,
+) -> Result<Option<String>, String> {
+    let instance = find_instance(&state, &version_id)
+        .ok_or_else(|| format!("The instance \"{version_id}\" no longer exists."))?;
+    if instance.id.trim().is_empty() {
+        return Err("This instance has no ID yet — restart the launcher and try again.".to_string());
+    }
+
+    // Work out the new PNG bytes (None = clear the icon).
+    let new_bytes: Option<Vec<u8>> = if let Some(id) = library_id.as_deref().filter(|i| !i.trim().is_empty()) {
+        if !valid_library_id(id) {
+            return Err("Invalid icon id.".to_string());
+        }
+        let bytes = fs::read(icon_library_dir().join(id))
+            .map_err(|_| "That icon is no longer in the library.".to_string())?;
+        if !bytes.starts_with(PNG_MAGIC) {
+            return Err("The icon must be a PNG image.".to_string());
+        }
+        Some(bytes)
+    } else if let Some(url) = data_url.as_deref().filter(|u| !u.trim().is_empty()) {
+        let bytes = decode_png_data_url(url)?;
+        // Anything the user (or a modpack) gives us can be reused later.
+        let _ = library_add(&bytes);
+        Some(bytes)
+    } else if let Some(name) = preset.as_deref().filter(|p| !p.trim().is_empty()) {
+        builtin_loader_icon(name).map(|b| b.to_vec())
+    } else {
+        None
+    };
+
+    let dir = instance_icon_dir();
+    let new_path: Option<String> = match new_bytes {
+        Some(bytes) => {
+            fs::create_dir_all(&dir).map_err(|e| format!("Failed to create icons directory: {e}"))?;
+            // A fresh file name per change so the webview never serves a
+            // cached copy of the previous icon.
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            let dest = dir.join(format!("{}-{stamp}.png", safe_instance_key(&instance.id)));
+            fs::write(&dest, &bytes).map_err(|e| format!("Failed to save icon: {e}"))?;
+            Some(dest.to_string_lossy().to_string())
+        }
+        None => None,
+    };
+
+    // Save on the instance.
+    let old_path: Option<String> = {
+        let mut instances = state.instances.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(inst) = instances.iter_mut().find(|i| i.id == instance.id) else {
+            return Err(format!("The instance \"{version_id}\" no longer exists."));
+        };
+        let old = inst.icon.clone();
+        inst.icon = new_path.clone();
+        old
+    };
+    state.save_instances();
+
+    // The previous icon file is no longer referenced.
+    if let Some(old) = old_path {
+        if Some(&old) != new_path.as_ref() {
+            let _ = fs::remove_file(old);
+        }
+    }
+
+    logger::info(&app, &state, SRC, &format!(
+        "Instance '{version_id}' icon {}",
+        if new_path.is_some() { "updated" } else { "cleared" }
+    ));
+
+    // Existing Desktop / app-menu shortcuts should show the new icon too.
+    if let Some(updated) = find_instance(&state, &version_id) {
+        refresh_instance_shortcut_icons(&app, &state, &updated);
+    }
+
+    Ok(new_path)
+}
+
+/// Downloads an image (e.g. a modpack's Modrinth/CurseForge icon) and returns
+/// it as a `data:` URL so the webview can normalise it to PNG on a canvas
+/// without cross-origin restrictions.
+#[tauri::command]
+pub async fn fetch_remote_icon(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<String, String> {
+    use base64::Engine;
+
+    let url = url.trim().to_string();
+    if !url.to_lowercase().starts_with("https://") {
+        return Err("Icon URL must be https.".to_string());
+    }
+    let resp = crate::network::send(&app, &state, "instance icon download", |c| c.get(url.as_str())).await?;
+    if !resp.status().is_success() {
+        return Err(format!("Icon download failed (HTTP {}).", resp.status().as_u16()));
+    }
+    let mime = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(';').next().unwrap_or("").trim().to_lowercase())
+        .unwrap_or_default();
+    if !mime.is_empty() && !mime.starts_with("image/") {
+        return Err("That URL is not an image.".to_string());
+    }
+    let bytes = resp.bytes().await.map_err(|e| format!("Icon download failed: {e}"))?;
+    if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+        return Err("The icon is empty or too large.".to_string());
+    }
+    let mime = if mime.is_empty() { "image/png".to_string() } else { mime };
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    Ok(format!("data:{mime};base64,{b64}"))
+}
+
+/// Save a user-uploaded custom instance icon into `<Zero Launcher>/icons/instances/`
+/// and optionally also write `<target_dir>/icon.png` for the instance itself.
+#[tauri::command]
+pub async fn save_custom_instance_icon(
+    file_name: String,
+    data_url: String,
+    target_dir: Option<String>,
+) -> Result<String, String> {
+    use base64::Engine;
+    let b64 = data_url
+        .split_once(',')
+        .map(|(_, rest)| rest)
+        .unwrap_or(&data_url);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| format!("Invalid icon data: {e}"))?;
+
+    if let Some(ref td) = target_dir {
+        let inst_dir = Path::new(td);
+        if inst_dir.exists() {
+            let _ = fs::write(inst_dir.join("icon.png"), &bytes);
+        }
+    }
+
+    let home = dirs::home_dir().ok_or_else(|| "Could not locate home directory".to_string())?;
+    let dir = home.join("Zero Launcher").join("icons").join("instances");
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create icons directory: {e}"))?;
+
+    let safe_name: String = file_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+        .collect();
+    let final_name = if safe_name.is_empty() {
+        format!("custom_{}.png", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis())
+    } else {
+        safe_name
+    };
+    let dest = dir.join(final_name);
+    fs::write(&dest, &bytes).map_err(|e| format!("Failed to save icon: {e}"))?;
+    Ok(dest.to_string_lossy().to_string())
 }

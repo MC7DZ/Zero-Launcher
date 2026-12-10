@@ -2305,6 +2305,57 @@ body.screenshot-lightbox-open {
   transform: translateY(-4px) !important;
 }
 
+.creator-icon-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.creator-icon-option {
+  width: 38px;
+  height: 38px;
+  padding: 4px;
+  border-radius: calc(8px * var(--rk, 1));
+  border: 1.5px solid rgba(var(--overlay-rgb), 0.14);
+  background: rgba(var(--overlay-rgb), 0.05);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.creator-icon-option:hover {
+  background: rgba(var(--overlay-rgb), 0.1);
+  transform: translateY(-1px);
+}
+.creator-icon-option.active {
+  border-color: var(--accent, #fff);
+  background: rgba(var(--overlay-rgb), 0.12);
+}
+.creator-icon-option img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: calc(4px * var(--rk, 1));
+}
+.creator-icon-add-btn {
+  height: 38px;
+  padding: 0 12px;
+  border-radius: calc(8px * var(--rk, 1));
+  border: 1px dashed rgba(var(--overlay-rgb), 0.25);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.creator-icon-add-btn:hover {
+  border-color: var(--accent, #fff);
+  color: var(--text);
+  background: rgba(var(--overlay-rgb), 0.06);
+}
+
 .creator-close-btn {
   background: transparent;
   border: none;
@@ -3508,3 +3559,25 @@ body.screenshot-lightbox-open {
   color: #ffffff;
   transform: scale(1.08);
 }
+
+/* Icon library buttons: small × to remove an added icon (shown on hover) */
+.icon-lib-option { position: relative; }
+.icon-lib-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  line-height: 14px;
+  text-align: center;
+  font-size: 12px;
+  border-radius: 50%;
+  background: rgba(20, 20, 26, 0.92);
+  border: 1px solid rgba(var(--overlay-rgb), 0.3);
+  color: var(--text, #fff);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+.icon-lib-option:hover .icon-lib-remove { opacity: 1; pointer-events: auto; }
+.icon-lib-remove:hover { background: #c0392b; }

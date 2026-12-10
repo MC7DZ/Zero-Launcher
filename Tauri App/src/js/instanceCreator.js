@@ -3,6 +3,7 @@ import iconFabric from '../assets/loaders/fabric.png';
 import iconForge from '../assets/loaders/forge.png';
 import iconNeoforge from '../assets/loaders/neoforge.png';
 import iconQuilt from '../assets/loaders/quilt.png';
+import { fileToLibraryIcon, renderLibraryButtons } from './iconUtils.js';
 
 /**
  * Initializes the "Choose a type" / New Instance Creator section:
@@ -275,6 +276,69 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
 
   // Step 5 DOM elements
   const instNameInput = document.getElementById('creator-inst-name');
+  const iconPicker = document.getElementById('creator-icon-picker');
+  const addIconBtn = document.getElementById('btn-creator-add-icon');
+  const iconFileInput = document.getElementById('creator-icon-file-input');
+  let selectedIcon = { type: 'preset', value: 'default', dataUrl: null };
+
+  if (iconPicker) {
+    iconPicker.addEventListener('click', (e) => {
+      const opt = e.target.closest('.creator-icon-option');
+      if (!opt) return;
+      // Clicking the selected icon again deselects it (= use the loader logo).
+      if (opt.classList.contains('active')) {
+        opt.classList.remove('active');
+        selectedIcon = { type: 'preset', value: 'default', dataUrl: null };
+        return;
+      }
+      iconPicker.querySelectorAll('.creator-icon-option').forEach(b => b.classList.remove('active'));
+      opt.classList.add('active');
+      if (opt.dataset.libraryId) {
+        selectedIcon = { type: 'library', value: opt.dataset.libraryId, dataUrl: null };
+      } else {
+        selectedIcon = { type: 'preset', value: opt.dataset.icon || 'default', dataUrl: null };
+      }
+    });
+  }
+
+  // Every icon ever added lives in the icon library and is offered here again.
+  function refreshIconLibrary(activeId) {
+    return renderLibraryButtons(iconPicker, {
+      beforeEl: addIconBtn,
+      activeId,
+      onRemoved: (icon) => {
+        if (selectedIcon.type === 'library' && selectedIcon.value === icon.id) resetIconPicker();
+      },
+    });
+  }
+
+  if (addIconBtn && iconFileInput) {
+    iconFileInput.multiple = true;
+    addIconBtn.addEventListener('click', () => iconFileInput.click());
+    iconFileInput.addEventListener('change', async () => {
+      const files = Array.from(iconFileInput.files || []);
+      iconFileInput.value = '';
+      let last = null;
+      for (const file of files) {
+        try { last = await fileToLibraryIcon(file); } catch (_) { /* skip unreadable image */ }
+      }
+      if (last) {
+        selectedIcon = { type: 'library', value: last.id, dataUrl: null };
+        iconPicker.querySelectorAll('.creator-icon-option').forEach(b => b.classList.remove('active'));
+        await refreshIconLibrary(last.id);
+      }
+    });
+  }
+
+  // Back to "Default" (loader logo) and forget any uploaded custom icon, so
+  // one instance's icon choice never leaks into the next one.
+  function resetIconPicker() {
+    selectedIcon = { type: 'preset', value: 'default', dataUrl: null };
+    if (!iconPicker) return;
+    iconPicker.querySelectorAll('.creator-icon-option').forEach(b => b.classList.remove('active'));
+    refreshIconLibrary(null);
+  }
+
   const btnAdvancedToggle = document.getElementById('btn-creator-advanced-toggle');
   const advancedPanel = document.getElementById('creator-advanced-panel');
   const javaSelect = document.getElementById('creator-java-select');
@@ -1103,6 +1167,7 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
     if (skipAssetsCheckbox) skipAssetsCheckbox.checked = true;
     if (alwaysOfflineCheckbox) alwaysOfflineCheckbox.checked = false;
     if (instNameInput) instNameInput.value = '';
+    resetIconPicker();
     if (btnAdvancedToggle && advancedPanel) {
       btnAdvancedToggle.setAttribute('aria-expanded', 'false');
       advancedPanel.classList.add('hidden');
@@ -1426,7 +1491,8 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
           maxRam: maxRamVal,
           jvmArgs: jvmArgsVal,
           alwaysOffline: alwaysOfflineVal,
-          skipAssets: skipAssetsVal
+          skipAssets: skipAssetsVal,
+          icon: { type: selectedIcon.type, value: selectedIcon.value, dataUrl: selectedIcon.dataUrl }
         });
       }
       return;

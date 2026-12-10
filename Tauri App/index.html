@@ -705,6 +705,32 @@
             <!-- Step 5: Name the Instance & Advanced Options -->
             <div class="creator-step-panel" id="creator-panel-step-5">
               <div class="creator-options-list" id="creator-list-step-5">
+                <!-- Icon Row -->
+                <div class="creator-form-group">
+                  <label class="creator-form-label">Icon</label>
+                  <div class="creator-icon-picker" id="creator-icon-picker">
+                    <button type="button" class="creator-icon-option" data-icon="fabric" title="Fabric">
+                      <img src="/src/assets/loaders/fabric.png" alt="Fabric" />
+                    </button>
+                    <button type="button" class="creator-icon-option" data-icon="forge" title="Forge">
+                      <img src="/src/assets/loaders/forge.png" alt="Forge" />
+                    </button>
+                    <button type="button" class="creator-icon-option" data-icon="neoforge" title="NeoForge">
+                      <img src="/src/assets/loaders/neoforge.png" alt="NeoForge" />
+                    </button>
+                    <button type="button" class="creator-icon-option" data-icon="quilt" title="Quilt">
+                      <img src="/src/assets/loaders/quilt.png" alt="Quilt" />
+                    </button>
+                    <button type="button" class="creator-icon-option" data-icon="vanilla" title="Vanilla">
+                      <img src="/src/assets/loaders/vanilla.png" alt="Vanilla" />
+                    </button>
+                    <button type="button" class="creator-icon-add-btn" id="btn-creator-add-icon" title="Add custom icon">
+                      + Add Icon
+                    </button>
+                    <input type="file" id="creator-icon-file-input" accept="image/png,image/jpeg,image/webp" class="hidden" />
+                  </div>
+                </div>
+
                 <!-- Name Row -->
                 <div class="creator-form-group">
                   <label class="creator-form-label" for="creator-inst-name">Name</label>
@@ -1899,6 +1925,18 @@
           <div class="form-group" style="margin-bottom: 14px;">
             <label class="bento-tile-label" for="edit-inst-name">Instance Name</label>
             <input type="text" id="edit-inst-name" class="input-field" placeholder="My Instance" autocomplete="off" spellcheck="false" />
+          </div>
+
+          <!-- Instance icon (applied on Save) -->
+          <div class="form-group" style="margin-bottom: 14px;">
+            <label class="bento-tile-label">Icon</label>
+            <div style="display:flex; gap:10px; align-items:center;">
+              <img id="edit-inst-icon-preview" alt="" draggable="false" style="width:48px; height:48px; object-fit:contain; border-radius:10px; background:rgba(255,255,255,0.06); padding:4px;" />
+              <button type="button" id="btn-edit-inst-icon-change" class="btn-secondary btn-sm">Add icon…</button>
+              <button type="button" id="btn-edit-inst-icon-reset" class="btn-secondary btn-sm" title="Go back to the loader logo">Reset</button>
+              <input type="file" id="edit-inst-icon-file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" />
+            </div>
+            <div id="edit-inst-icon-library" class="creator-icon-picker" style="margin-top:10px;"></div>
           </div>
 
           <!-- Permanent instance ID (read-only; shortcuts launch by it) -->

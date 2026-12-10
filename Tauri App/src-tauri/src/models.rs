@@ -922,6 +922,13 @@ pub struct InstalledInstance {
     /// `always_launch_offline` setting is still honoured as a fallback.
     #[serde(default)]
     pub always_offline: bool,
+    /// Absolute path of this instance's own icon (a PNG kept under
+    /// `<Zero Launcher>/icons/instance-icons/`), set from the creator's icon
+    /// picker or from a modpack's project icon. `None` means "no custom icon":
+    /// the UI and shortcuts fall back to the loader logo. Stored outside the
+    /// game folder so instances that share a folder don't share an icon.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 impl InstalledInstance {
