@@ -42,6 +42,7 @@ import defaultOfflineSkin from '../assets/default-offline-skin.png';
 // skin" (Anonymous Skin mode, offline fallback).
 import unknownSkin from '../assets/unknown-skin.png';
 import { initInstanceCreator } from './instanceCreator.js';
+import { createDownloadFilesPanel } from './downloadFilesPanel.js';
 let creatorApi = null;
 // ── Native Click Sound Engine ──
 let lastClickSoundTime = 0;
@@ -2053,7 +2054,7 @@ function setDlCardIcon(iconEl, opts) {
 let dlHideTimer = null;
 
 function fmtBytes(n) {
-  if (!n || n <= 0) return '0 B';
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
   let i = 0;
   let v = n;
@@ -2061,11 +2062,11 @@ function fmtBytes(n) {
   return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 function fmtSpeed(bps) {
-  if (!bps || bps <= 0) return '—';
+  if (typeof bps !== 'number' || !Number.isFinite(bps) || bps <= 0) return '—';
   return fmtBytes(bps) + '/s';
 }
 function fmtEta(sec) {
-  if (sec === null || sec === undefined) return '—';
+  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return '—';
   if (sec < 1) return '<1s';
   if (sec < 60) return `${Math.round(sec)}s`;
   const m = Math.floor(sec / 60);
@@ -2504,217 +2505,30 @@ function initDownloadWidget() {
   const ROW_STEP = ROW_HEIGHT + ROW_GAP;
   const OVERSCAN = 8; // extra rows rendered above/below the visible band
 
-  function renderFilesList(card) {
-    if (filesTitle) filesTitle.textContent = card.titleText || 'Files Breakdown';
-    if (filesSubtitle) filesSubtitle.textContent = card.refs && card.refs.stage ? card.refs.stage.textContent : 'In Progress';
-    if (filesSpeed) filesSpeed.textContent = card.refs && card.refs.speed ? card.refs.speed.textContent : '—';
-    if (filesCount) filesCount.textContent = `${card.files.length} file${card.files.length === 1 ? '' : 's'}`;
+  const cards = new Map();
+  const {
+    openFilesWindow,
+    closeFilesWindow,
+    refreshFilesWindowIfOpen,
+    renderFilesList,
+    fileStart,
+    fileProgress,
+    fileDone,
+  } = createDownloadFilesPanel({
+    filesPanel,
+    filesTitle,
+    filesSubtitle,
+    filesSpeed,
+    filesCount,
+    filesList,
+    filesViewport,
+    closeFilesBtn: document.getElementById('btn-close-dl-files'),
+    cards,
+    ROW_STEP,
+    ROW_GAP,
+    OVERSCAN,
+  });
 
-    if (!card.files.length) {
-      filesViewport.style.height = '0px';
-      filesViewport.innerHTML = '';
-      const empty = document.createElement('div');
-      empty.className = 'dl-files-empty';
-      empty.textContent = 'No file breakdown available for this download.';
-      filesViewport.appendChild(empty);
-      return;
-    }
-
-    const emptyEl = filesViewport.querySelector('.dl-files-empty');
-    if (emptyEl) emptyEl.remove();
-
-    const wasNearTop = filesList.scrollTop <= 4;
-
-    const total = card.files.length;
-    const ordered = (i) => card.files[total - 1 - i];
-
-    filesViewport.style.height = `${total * ROW_STEP - ROW_GAP}px`;
-
-    if (!card.fileRowEls) card.fileRowEls = new Map(); // name -> {row, status, bar, index}
-
-    const viewportHeight = filesList.clientHeight || 400;
-    const scrollTop = filesList.scrollTop;
-    const firstIndex = Math.max(0, Math.floor(scrollTop / ROW_STEP) - OVERSCAN);
-    const lastIndex = Math.min(
-      total - 1,
-      Math.ceil((scrollTop + viewportHeight) / ROW_STEP) + OVERSCAN
-    );
-
-    const wantedNames = new Set();
-    for (let i = firstIndex; i <= lastIndex; i++) {
-      const f = ordered(i);
-      wantedNames.add(f.name);
-      let refs = card.fileRowEls.get(f.name);
-      if (!refs) {
-        const row = document.createElement('div');
-        const nameRow = document.createElement('div');
-        nameRow.className = 'dl-file-name-row';
-        const name = document.createElement('span');
-        name.className = 'dl-file-name';
-        name.textContent = f.name;
-        const pct = document.createElement('span');
-        pct.className = 'dl-file-pct';
-        nameRow.appendChild(name);
-        nameRow.appendChild(pct);
-        const track = document.createElement('div');
-        track.className = 'dl-file-track';
-        const bar = document.createElement('div');
-        bar.className = 'dl-file-bar';
-        track.appendChild(bar);
-        row.appendChild(nameRow);
-        row.appendChild(track);
-        filesViewport.appendChild(row);
-        refs = { row, name, track, bar, pct };
-        card.fileRowEls.set(f.name, refs);
-      }
-      refs.row.className = 'dl-file-row dl-file-' + f.status;
-      refs.row.style.top = `${i * ROW_STEP}px`;
-      const known = typeof f.percent === 'number';
-      refs.row.classList.toggle('dl-file-indeterminate', f.status === 'downloading' && !known);
-      if (f.status === 'completed') {
-        refs.bar.style.transform = 'scaleX(1)';
-        refs.pct.textContent = '100%';
-      } else if (f.status === 'failed') {
-        refs.bar.style.transform = 'scaleX(0)';
-        refs.pct.textContent = 'Failed';
-      } else if (f.status === 'pending') {
-        refs.bar.style.transform = 'scaleX(0)';
-        refs.pct.textContent = '—';
-      } else if (known) {
-        const p = Math.max(0, Math.min(100, f.percent));
-        refs.bar.style.transform = `scaleX(${p / 100})`;
-        refs.pct.textContent = `${Math.round(p)}%`;
-      } else {
-        refs.pct.textContent = '—';
-      }
-    }
-
-    for (const [name, refs] of card.fileRowEls) {
-      if (!wantedNames.has(name)) {
-        refs.row.remove();
-        card.fileRowEls.delete(name);
-      }
-    }
-
-    if (wasNearTop) filesList.scrollTop = 0;
-  }
-
-  // Scrolling changes which rows should be rendered even when nothing
-  // about the data changed, so it needs its own (cheap) re-render pass —
-  // rAF-throttled so a fast scroll wheel doesn't queue up redundant work.
-  let filesScrollRaf = null;
-  filesList.addEventListener('scroll', () => {
-    if (filesScrollRaf) return;
-    filesScrollRaf = requestAnimationFrame(() => {
-      filesScrollRaf = null;
-      if (filesWindowCardId == null) return;
-      const card = cards.get(filesWindowCardId);
-      if (card) renderFilesList(card);
-    });
-  }, { passive: true });
-
-  let filesWindowCardId = null;
-
-  function isFilesWindowOpen() {
-    return filesPanel && filesPanel.classList.contains('dl-files-open');
-  }
-
-  function openFilesWindow(card) {
-    if (!filesPanel) return;
-    if (filesWindowCardId === card.id && isFilesWindowOpen()) {
-      closeFilesWindow();
-      return;
-    }
-    if (filesWindowCardId !== card.id) {
-      if (filesViewport) filesViewport.innerHTML = '';
-      if (card) card.fileRowEls = null;
-    }
-    filesWindowCardId = card.id;
-    renderFilesList(card);
-    filesPanel.classList.remove('hidden');
-    void filesPanel.offsetWidth;
-    filesPanel.classList.add('dl-files-open');
-  }
-
-  function closeFilesWindow() {
-    if (!filesPanel) return;
-    filesWindowCardId = null;
-    if (refreshFilesRaf) {
-      cancelAnimationFrame(refreshFilesRaf);
-      refreshFilesRaf = null;
-    }
-    filesPanel.classList.remove('dl-files-open');
-    setTimeout(() => {
-      if (!isFilesWindowOpen()) {
-        filesPanel.classList.add('hidden');
-      }
-    }, 220);
-  }
-
-  let refreshFilesRaf = null;
-  function refreshFilesWindowIfOpen(id) {
-    if (filesWindowCardId !== id || !isFilesWindowOpen()) return;
-    if (refreshFilesRaf) return;
-    refreshFilesRaf = requestAnimationFrame(() => {
-      refreshFilesRaf = null;
-      if (filesWindowCardId !== id || !isFilesWindowOpen()) return;
-      const card = cards.get(id);
-      if (card) renderFilesList(card);
-    });
-  }
-  const closeFilesBtn = document.getElementById('btn-close-dl-files');
-  if (closeFilesBtn) closeFilesBtn.addEventListener('click', closeFilesWindow);
-
-  // card.fileByName: name -> entry, kept in sync with card.files so
-  // fileStart/fileProgress/fileDone never need to scan (or, worse,
-  // copy+reverse) the full files array to find one entry. That scan used
-  // to run on every single progress tick — with a big modpack (thousands
-  // of files, several downloading in parallel with frequent byte-level
-  // updates) that's thousands of O(n) array allocations per second, which
-  // is what caused the lag. Lookups are now O(1) regardless of list size.
-  function getFileMap(card) {
-    if (!card.fileByName) card.fileByName = new Map();
-    return card.fileByName;
-  }
-  function fileStart(id, name) {
-    const card = cards.get(id);
-    if (!card || !name) return;
-    const map = getFileMap(card);
-    const entry = map.get(name);
-    if (entry && entry.status === 'pending') {
-      entry.status = 'downloading';
-    } else if (!entry || entry.status !== 'downloading') {
-      const fresh = { name, status: 'downloading', percent: null };
-      card.files.push(fresh);
-      map.set(name, fresh);
-    }
-    refreshFilesWindowIfOpen(id);
-  }
-  // Updates a currently-downloading file's real byte-level percent (0-100,
-  // or null when the server didn't report a content length for it). Only
-  // touches the in-memory entry — the visible bar is repainted the next
-  // time renderFilesList runs, same as any other file-state change.
-  function fileProgress(id, name, percent) {
-    const card = cards.get(id);
-    if (!card || !name || typeof percent !== 'number') return;
-    const entry = getFileMap(card).get(name);
-    if (entry && entry.status === 'downloading') entry.percent = percent;
-    refreshFilesWindowIfOpen(id);
-  }
-  function fileDone(id, name, success) {
-    const card = cards.get(id);
-    if (!card || !name) return;
-    const map = getFileMap(card);
-    const entry = map.get(name);
-    if (entry && entry.status === 'downloading') {
-      entry.status = success ? 'completed' : 'failed';
-    } else {
-      const fresh = { name, status: success ? 'completed' : 'failed' };
-      card.files.push(fresh);
-      map.set(name, fresh);
-    }
-    refreshFilesWindowIfOpen(id);
-  }
   // Pre-populates the Files window with every file this download process
   // will eventually touch, marked "pending" (i.e. not downloaded yet) —
   // fileStart()/fileDone() above then move each one along as it's
@@ -2745,9 +2559,15 @@ function initDownloadWidget() {
     const list = activeFiles || [];
     const activeNow = new Set(list.map(f => f.name));
     const activeBefore = card.activeFileNames || new Set();
-    list.forEach(({ name, percent }) => {
+    list.forEach(({ name, percent, downloaded_bytes, downloadedBytes, total_bytes, totalBytes }) => {
       if (!activeBefore.has(name)) fileStart(id, name);
-      fileProgress(id, name, percent);
+      fileProgress(
+        id,
+        name,
+        percent,
+        downloadedBytes ?? downloaded_bytes,
+        totalBytes ?? total_bytes
+      );
     });
     activeBefore.forEach((name) => {
       if (!activeNow.has(name)) fileDone(id, name, true);
@@ -2759,7 +2579,6 @@ function initDownloadWidget() {
   // id -> card state. Each card is one download/install process; several
   // can exist at once (an instance install plus one or more mod updates,
   // for instance), each rendered as its own entry in dl-cards.
-  const cards = new Map();
 
   // The edge tab now only exists on screen while something is actually
   // downloading/installing — the drawer itself is still always reachable
@@ -2940,17 +2759,22 @@ function initDownloadWidget() {
     const card = cards.get(p.id);
     if (!card) return;
     const r = card.refs;
-    if (p.total_bytes) {
+    const rawSpeed = (typeof p.speed_bps === 'number' && Number.isFinite(p.speed_bps) && p.speed_bps > 0) ? p.speed_bps : 0;
+    card.smoothSpeed = rawSpeed > 0
+      ? (card.smoothSpeed > 0 ? card.smoothSpeed * 0.7 + rawSpeed * 0.3 : rawSpeed)
+      : 0;
+    const displaySpeed = card.smoothSpeed;
+    if (p.total_bytes > 0) {
       const pct = Math.max(0, Math.min(100, (p.downloaded_bytes / p.total_bytes) * 100));
       card.el.classList.remove('dl-card-indeterminate');
       card.percent = pct;
       r.bar.style.transform = `scaleX(${pct / 100})`;
       r.percent.textContent = `${Math.round(pct)}%`;
-      const remaining = p.total_bytes - p.downloaded_bytes;
-      r.eta.textContent = p.speed_bps > 0 ? fmtEta(remaining / p.speed_bps) : '—';
+      const remaining = Math.max(0, p.total_bytes - p.downloaded_bytes);
+      r.eta.textContent = displaySpeed > 0 ? fmtEta(remaining / displaySpeed) : '—';
     }
-    r.speed.textContent = fmtSpeed(p.speed_bps);
-    r.downloaded.textContent = p.total_bytes
+    r.speed.textContent = fmtSpeed(displaySpeed);
+    r.downloaded.textContent = p.total_bytes > 0
       ? `${fmtBytes(p.downloaded_bytes)} / ${fmtBytes(p.total_bytes)}`
       : fmtBytes(p.downloaded_bytes);
     if (p.file_name) r.file.textContent = p.file_name;
@@ -13322,6 +13146,41 @@ function renderCardContent(card) {
   const versionSelect = card.querySelector('.discover-version-select');
   const downloadBtn = card.querySelector('.discover-download-btn');
   const menuBtn = card.querySelector('.discover-card-menu-btn');
+
+  if (downloadBtn) {
+    const isCf = (hit.source && hit.source.toLowerCase() === 'curseforge') ||
+      !!document.getElementById('discover-source-indicator')?.classList.contains('platform-curseforge');
+    downloadBtn.classList.add(isCf ? 'platform-curseforge' : 'platform-modrinth');
+  }
+
+  if (!isModpack && selectedInstanceId && downloadBtn) {
+    const inst = getInstances().find(i => i.version_id === selectedInstanceId);
+    if (inst && inst.directory) {
+      if (!window._discoverInstalledCache || window._discoverInstalledCache.dir !== inst.directory) {
+        window._discoverInstalledCache = {
+          dir: inst.directory,
+          promise: api.listMods(inst.directory).then((mods) => {
+            const set = new Set();
+            (mods || []).forEach((m) => {
+              if (m.project_id) set.add(String(m.project_id).toLowerCase());
+              if (m.mod_id) set.add(String(m.mod_id).toLowerCase());
+              if (m.slug) set.add(String(m.slug).toLowerCase());
+              if (m.name) set.add(String(m.name).toLowerCase());
+            });
+            return set;
+          }).catch(() => new Set()),
+        };
+      }
+      window._discoverInstalledCache.promise.then((installedSet) => {
+        const keys = [hit.project_id, hit.slug, hit.title].filter(Boolean).map(k => String(k).toLowerCase());
+        if (keys.some(k => installedSet.has(k))) {
+          downloadBtn.textContent = 'Already Downloaded';
+          downloadBtn.disabled = true;
+          downloadBtn.classList.add('discover-already-downloaded');
+        }
+      });
+    }
+  }
 
   versionSelect.addEventListener('focus', () => populateVersionSelect(hit, versionSelect, downloadBtn));
   versionSelect.addEventListener('mousedown', () => populateVersionSelect(hit, versionSelect, downloadBtn));

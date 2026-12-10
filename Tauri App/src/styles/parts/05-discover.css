@@ -439,6 +439,25 @@
   border-radius: calc(6px * var(--rk, 1));
 }
 
+.discover-download-btn.platform-modrinth:not(:disabled) {
+  background: #00af5c !important;
+  border-color: #00af5c !important;
+  color: #fff !important;
+}
+.discover-download-btn.platform-modrinth:not(:disabled):hover {
+  background: #00c467 !important;
+  border-color: #00c467 !important;
+}
+.discover-download-btn.platform-curseforge:not(:disabled) {
+  background: #eb622b !important;
+  border-color: #eb622b !important;
+  color: #fff !important;
+}
+.discover-download-btn.platform-curseforge:not(:disabled):hover {
+  background: #f5723d !important;
+  border-color: #f5723d !important;
+}
+
 /* 3-dot "more options" button — sits to the left of the Download/Install
    button on modpack cards only. Reuses .custom-context-menu/.ctx-item for
    its dropdown (see initCustomContextMenu), so no extra dropdown styling

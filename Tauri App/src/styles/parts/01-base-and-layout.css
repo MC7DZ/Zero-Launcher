@@ -72,7 +72,7 @@ html, body {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
-  border-radius: var(--radius, 12px);
+  border-radius: 0;
 }
 
 input, textarea, select, [contenteditable="true"] {
@@ -105,7 +105,7 @@ input, textarea, select, [contenteditable="true"] {
   z-index: 0;
   overflow: hidden;
   background-color: var(--bg, #0a0a0f);
-  border-radius: var(--radius, 12px);
+  border-radius: 0;
   transition: background-color 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -164,7 +164,7 @@ input, textarea, select, [contenteditable="true"] {
   height: 100vh;
   padding-top: 38px;
   background: transparent;
-  border-radius: var(--radius, 12px);
+  border-radius: 0;
   overflow: hidden;
   box-shadow: none;
   isolation: isolate;
@@ -369,7 +369,7 @@ input, textarea, select, [contenteditable="true"] {
   padding: 8px 18px;
   background: var(--panel-solid, #13131a);
   border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
-  border-radius: var(--radius, 12px);
+  border-radius: 0;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
   flex-shrink: 0;
   transition: background var(--transition-fast), border-color var(--transition-fast), opacity 0.38s ease, transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
