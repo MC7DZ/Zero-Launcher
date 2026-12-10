@@ -1948,9 +1948,13 @@ function createDeviceSignInFlow({ methodChoiceEl, devicePanelEl, deviceCodeEl, d
 // Opens the Accounts Manager modal (same as clicking the account button in
 // the top bar). Shared so other flows — e.g. the "Microsoft sign-in failed"
 // launch prompt — can send the user straight there.
+let _accountCloseTimer = null;
+
 function openAccountManager() {
   const modalOverlay = document.getElementById('account-modal-overlay');
   if (!modalOverlay) return;
+  if (_accountCloseTimer) { clearTimeout(_accountCloseTimer); _accountCloseTimer = null; }
+  modalOverlay.classList.remove('closing');
   const card = modalOverlay.querySelector('.account-overlay-card');
   if (card) card.style.setProperty('--am-on-accent', wzOnAccent(currentAccentColor()));
   modalOverlay.classList.remove('hidden');
@@ -2151,10 +2155,17 @@ function initAccountDropdown() {
 
   // Close modal functions
   const closeModal = () => {
+    if (!modalOverlay || modalOverlay.classList.contains('hidden') || modalOverlay.classList.contains('closing')) return;
     deviceFlow.stopDevicePolling();
     cancelElybyOauthSignIn();
     stopAccountManagerAutoRefresh();
-    if (modalOverlay) modalOverlay.classList.add('hidden');
+    modalOverlay.classList.add('closing');
+    if (_accountCloseTimer) clearTimeout(_accountCloseTimer);
+    _accountCloseTimer = setTimeout(() => {
+      _accountCloseTimer = null;
+      modalOverlay.classList.add('hidden');
+      modalOverlay.classList.remove('closing');
+    }, 210);
   };
 
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
