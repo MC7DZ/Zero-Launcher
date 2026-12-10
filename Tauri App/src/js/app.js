@@ -13148,9 +13148,8 @@ function renderCardContent(card) {
   const menuBtn = card.querySelector('.discover-card-menu-btn');
 
   if (downloadBtn) {
-    const isCf = (hit.source && hit.source.toLowerCase() === 'curseforge') ||
-      !!document.getElementById('discover-source-indicator')?.classList.contains('platform-curseforge');
-    downloadBtn.classList.add(isCf ? 'platform-curseforge' : 'platform-modrinth');
+    const src = (hit.source || 'modrinth').toLowerCase();
+    downloadBtn.classList.add(src === 'curseforge' ? 'platform-curseforge' : 'platform-modrinth');
   }
 
   if (!isModpack && selectedInstanceId && downloadBtn) {
