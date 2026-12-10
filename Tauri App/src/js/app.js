@@ -6548,7 +6548,19 @@ function initInstanceActions() {
         }
       }
     },
-    onImportModpack: async ({ filePath, name, useCustomDir, customDir, skipAssets }) => {
+    isModpackBusy: modpackBusy,
+    onImportModpack: async (opts) => {
+      if (modpackBusy()) return;
+      activeModpackJob = opts.name;
+      try {
+        await runCreatorImport(opts);
+      } finally {
+        activeModpackJob = null;
+      }
+    }
+  });
+
+  async function runCreatorImport({ filePath, name, useCustomDir, customDir, skipAssets }) {
       const zlibOk = await confirmZlibIfConflict(null);
       if (!zlibOk) return;
 
@@ -6636,8 +6648,7 @@ function initInstanceActions() {
         activeInstallKeys.delete(installKey);
         if (typeof unlisten === 'function') unlisten();
       }
-    }
-  });
+  }
 
   // Edit Instance overlay
   const editOverlay = document.getElementById('edit-instance-overlay');
@@ -10756,7 +10767,16 @@ function closeModpackImportOverlay() {
 }
 
 async function confirmModpackImport() {
-  if (!modpackImportState) return;
+  if (!modpackImportState || modpackBusy()) return;
+  activeModpackJob = document.getElementById('modpack-inst-name').value.trim() || 'Modpack';
+  try {
+    await runModpackImport();
+  } finally {
+    activeModpackJob = null;
+  }
+}
+
+async function runModpackImport() {
   const nameInput = document.getElementById('modpack-inst-name');
   const name = nameInput.value.trim();
   if (!name) { showToast('Instance name is required', 'error'); return; }
@@ -13043,6 +13063,14 @@ function discoverTagVariant(tag) {
   return '';
 }
 
+// Search hits carry no source field. CurseForge project ids are purely
+// numeric (the backend routes on the same rule), Modrinth ids are not.
+function setDownloadBtnPlatform(btn, hit) {
+  const isCurseForge = /^\d+$/.test(String(hit.project_id));
+  btn.classList.toggle('platform-curseforge', isCurseForge);
+  btn.classList.toggle('platform-modrinth', !isCurseForge);
+}
+
 const discoverVersionCache = new Map();
 
 const discoverVersionInflight = new Map();
@@ -13307,8 +13335,7 @@ function renderCardContent(card) {
   const menuBtn = card.querySelector('.discover-card-menu-btn');
 
   if (downloadBtn) {
-    const src = (hit.source || 'modrinth').toLowerCase();
-    downloadBtn.classList.add(src === 'curseforge' ? 'platform-curseforge' : 'platform-modrinth');
+    setDownloadBtnPlatform(downloadBtn, hit);
   }
 
   if (!isModpack && selectedInstanceId && downloadBtn) {
@@ -13861,6 +13888,7 @@ function populateDiscoverProjectModal(hit, details) {
     els.versionSelect.innerHTML = '<option value="__latest__">Latest compatible version</option>';
     els.downloadBtn.innerHTML = `${DISCOVER_ICONS.download}<span>${hit.project_type === 'modpack' ? 'Install' : 'Download'}</span>`;
     els.downloadBtn.disabled = false;
+    setDownloadBtnPlatform(els.downloadBtn, hit);
     els.versionSelect.onfocus = () => populateVersionSelect(hit, els.versionSelect, els.downloadBtn);
     els.versionSelect.onmousedown = () => populateVersionSelect(hit, els.versionSelect, els.downloadBtn);
     els.downloadBtn.onclick = () => downloadDiscoverSelection(hit, els.versionSelect, els.downloadBtn);
@@ -14146,12 +14174,17 @@ async function downloadDiscoverSelection(hit, versionSelect, downloadBtn) {
   }
 }
 
-// True only while a Discover-triggered modpack install is actually running
-// (download → preview → import) — the backend's modpack-import-progress
-// event is a single global channel (same one the Modpack Extractor uses),
-// so only one modpack install can be in flight at a time regardless of
-// where it was started from.
-let discoverModpackInstallRunning = false;
+// One modpack job at a time, wherever it was started from: the backend's
+// modpack-import-progress event is a single global channel.
+// Name of the modpack being downloaded/extracted right now, or null.
+let activeModpackJob = null;
+
+// Returns true (and notifies) if another modpack job is already running.
+function modpackBusy() {
+  if (activeModpackJob === null) return false;
+  showToast(`"${activeModpackJob}" is still being installed. Wait for it to finish before starting another modpack.`, 'warning', 'Modpack install in progress');
+  return true;
+}
 
 // Installs a modpack straight from a Discover card: downloads the chosen
 // file to a scratch path, then runs it through the exact same
@@ -14160,16 +14193,13 @@ let discoverModpackInstallRunning = false;
 // after the pack) or a path when triggered via the 3-dot menu's "Install
 // in custom directory".
 async function installDiscoverModpack(hit, opt, downloadBtn, customDirectory) {
-  if (discoverModpackInstallRunning) {
-    showToast('Another modpack install is already in progress', 'info');
-    return;
-  }
+  if (modpackBusy()) return;
 
   if (downloadBtn) downloadBtn.disabled = true;
   const originalText = downloadBtn ? downloadBtn.textContent : 'Install';
   if (downloadBtn) downloadBtn.textContent = 'Downloading…';
 
-  discoverModpackInstallRunning = true;
+  activeModpackJob = hit.title || 'Modpack';
   const dlId = genDlId('discover-modpack-install');
   if (dlWidgetGeneric) {
     dlWidgetGeneric.begin(dlId, `Modpack: ${hit.title}`, 'Downloading…', {
@@ -14276,7 +14306,7 @@ async function installDiscoverModpack(hit, opt, downloadBtn, customDirectory) {
       downloadBtn.disabled = false;
     }
   } finally {
-    discoverModpackInstallRunning = false;
+    activeModpackJob = null;
     if (typeof unlisten === 'function') unlisten();
   }
 }

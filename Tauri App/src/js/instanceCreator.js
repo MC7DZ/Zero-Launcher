@@ -19,7 +19,7 @@ import { fileToLibraryIcon, renderLibraryButtons } from './iconUtils.js';
  * @param {Function} options.onProceedWithMinecraftInstance Callback when proceeding with Minecraft/OneClient instance
  * @param {Function} options.onImportModpack Callback when importing a modpack from the creator
  */
-export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportModpack } = {}) {
+export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportModpack, isModpackBusy } = {}) {
   const newInstanceSection = document.getElementById('new-instance-section');
   const layerA = document.querySelector('.creator-bg-layer-a');
   const layerB = document.querySelector('.creator-bg-layer-b');
@@ -1427,6 +1427,9 @@ export function initInstanceCreator({ onProceedWithMinecraftInstance, onImportMo
       const useCustomDir = importSelectedDir === 'custom';
       const customDir = useCustomDir ? importCustomPath : null;
       const skipAssetsVal = !!skipAssetsCheckbox?.checked;
+
+      // Another modpack is installing: keep the menu open so choices aren't lost
+      if (typeof isModpackBusy === 'function' && isModpackBusy()) return;
 
       // Close creator menu immediately when starting extraction
       closeCreatorSection();
