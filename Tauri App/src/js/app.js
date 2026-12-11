@@ -2852,8 +2852,17 @@ function initDownloadWidget() {
   // all of them instead of each feature needing its own progress plumbing.
   api.onGenericDownloadProgress((event) => {
     const p = event.payload || {};
-    const card = cards.get(p.id);
-    if (!card) return;
+    if (!p.id) return;
+    let card = cards.get(p.id);
+    if (!card) {
+      // Recreate card if the WebView was destroyed (e.g. hidden to tray) while
+      // the backend download was still running.
+      card = createCard(p.id);
+      card.el.classList.add('dl-card-no-pause');
+      card.refs.title.textContent = p.file_name || 'Downloading…';
+      card.refs.stage.textContent = 'Downloading';
+      card.onCancel = async () => { await api.cancelGenericDownload(p.id); };
+    }
     const r = card.refs;
     const rawSpeed = (typeof p.speed_bps === 'number' && Number.isFinite(p.speed_bps) && p.speed_bps > 0) ? p.speed_bps : 0;
     card.smoothSpeed = rawSpeed > 0
@@ -2868,6 +2877,10 @@ function initDownloadWidget() {
       r.percent.textContent = `${Math.round(pct)}%`;
       const remaining = Math.max(0, p.total_bytes - p.downloaded_bytes);
       r.eta.textContent = displaySpeed > 0 ? fmtEta(remaining / displaySpeed) : '—';
+      if (p.downloaded_bytes >= p.total_bytes && card.status === 'downloading') {
+        card.status = 'completed';
+        removeCard(p.id, 1500);
+      }
     }
     r.speed.textContent = fmtSpeed(displaySpeed);
     r.downloaded.textContent = p.total_bytes > 0
