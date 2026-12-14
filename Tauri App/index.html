@@ -13,156 +13,136 @@
     html,body{background:transparent;overflow:hidden;height:100%;width:100%;border-radius:0}
     #startup-splash-screen{
       position:fixed;inset:0;z-index:999999;
-      background:#0c0c11 radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.05) 0%, #09090e 70%);
+      background:#101114;
       display:flex;flex-direction:column;align-items:center;justify-content:center;
       user-select:none;-webkit-user-select:none;
-      transition:opacity .35s cubic-bezier(0.16, 1, 0.3, 1);
-      font-family:'JetBrains Mono','Fira Code',Consolas,Monaco,monospace;
+      transition:opacity .3s ease-out;
+      font-family:'Noto Sans','Inter','Segoe UI',system-ui,-apple-system,Roboto,Ubuntu,Cantarell,sans-serif;
       border-radius:0;
       overflow:hidden;
-      box-shadow:inset 0 0 0 1px rgba(255,255,255,0.08), 0 0 0 1px rgba(0,0,0,0.7);
+      box-shadow:inset 0 0 0 1px rgba(255,255,255,0.06), 0 0 0 1px rgba(0,0,0,0.7);
       isolation:isolate;
       transform:translateZ(0);
       contain:strict;
     }
+    .sl-wrap,.sl-tip,.sl-footer{animation:sl-in .6s ease-out}
     #startup-splash-screen.splash-hidden{opacity:0;pointer-events:none}
     .sl-drag{position:absolute;top:0;left:0;right:0;height:38px;-webkit-app-region:drag;cursor:default}
-    
-    /* Pure CSS high-performance starry background (0% CPU, no canvas/JS loop) */
-    .sl-stars-layer{
-      position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden;
-    }
-    .sl-stars-1, .sl-stars-2{
-      position:absolute;inset:0;
-      background-repeat:repeat;
-    }
-    .sl-stars-1{
+
+    /* Flat 32px grid, like a build plate. Static, costs nothing to paint. */
+    .sl-grid{
+      position:absolute;inset:0;pointer-events:none;
       background-image:
-        radial-gradient(1.2px 1.2px at 30px 45px, rgba(255,255,255,0.75), transparent),
-        radial-gradient(1px 1px at 120px 80px, rgba(255,255,255,0.6), transparent),
-        radial-gradient(1.5px 1.5px at 240px 140px, rgba(255,255,255,0.8), transparent),
-        radial-gradient(1px 1px at 380px 60px, rgba(255,255,255,0.5), transparent),
-        radial-gradient(1.2px 1.2px at 520px 210px, rgba(255,255,255,0.7), transparent),
-        radial-gradient(1.6px 1.6px at 640px 100px, rgba(255,255,255,0.85), transparent),
-        radial-gradient(1px 1px at 780px 170px, rgba(255,255,255,0.55), transparent),
-        radial-gradient(1.3px 1.3px at 910px 85px, rgba(255,255,255,0.65), transparent),
-        radial-gradient(1.5px 1.5px at 1040px 230px, rgba(255,255,255,0.8), transparent),
-        radial-gradient(1px 1px at 1160px 120px, rgba(255,255,255,0.5), transparent);
-      background-size:1200px 320px;
-      opacity:0.85;
-      animation:sl-stars-drift 40s linear infinite;
-    }
-    .sl-stars-2{
-      background-image:
-        radial-gradient(1.5px 1.5px at 70px 190px, rgba(255,255,255,0.75), transparent),
-        radial-gradient(1.2px 1.2px at 190px 260px, rgba(255,255,255,0.7), transparent),
-        radial-gradient(1px 1px at 310px 160px, rgba(255,255,255,0.45), transparent),
-        radial-gradient(1.8px 1.8px at 450px 280px, rgba(255,255,255,0.85), transparent),
-        radial-gradient(1px 1px at 600px 190px, rgba(255,255,255,0.5), transparent),
-        radial-gradient(1.3px 1.3px at 730px 250px, rgba(255,255,255,0.65), transparent),
-        radial-gradient(1px 1px at 860px 180px, rgba(255,255,255,0.4), transparent),
-        radial-gradient(1.5px 1.5px at 990px 290px, rgba(255,255,255,0.75), transparent),
-        radial-gradient(1.2px 1.2px at 1120px 200px, rgba(255,255,255,0.7), transparent);
-      background-size:1200px 360px;
-      opacity:0.6;
-      animation:sl-stars-twinkle 4s ease-in-out infinite alternate;
+        linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+      background-size:32px 32px;
+      background-position:center center;
     }
 
-    .sl-wrap{display:flex;flex-direction:column;align-items:center;gap:18px;position:relative;z-index:1}
-    
-    .sl-ring-container{
-      position:relative;width:130px;height:130px;
-      display:flex;align-items:center;justify-content:center;
-    }
-    .sl-glow-bg{
-      position:absolute;width:104px;height:104px;border-radius:50%;
-      background:radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 70%);
-      animation:sl-pulse 3s ease-in-out infinite;
-      pointer-events:none;
-    }
-    .sl-svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-    .sl-track{fill:none;stroke:rgba(255,255,255,0.06);stroke-width:4}
-    .sl-arc{
-      fill:none;stroke:url(#sl-grad);stroke-width:4.5;stroke-linecap:round;
-      stroke-dasharray:326.7;stroke-dashoffset:326.7;
-      transition:stroke-dashoffset .55s cubic-bezier(0.22, 1, 0.36, 1);
-      will-change:stroke-dashoffset;
-    }
+    .sl-wrap{display:flex;flex-direction:column;align-items:center;position:relative;z-index:2}
+
+    .sl-stage{width:128px;height:128px;position:relative}
     .sl-logo{
-      width:76px;height:76px;object-fit:contain;position:relative;z-index:2;
-      filter:drop-shadow(0 4px 14px rgba(0,0,0,0.5));
-      animation:sl-breathe 3.5s ease-in-out infinite;
+      width:128px;height:128px;display:block;image-rendering:pixelated;
+      animation:sl-bob 2.6s cubic-bezier(.45,0,.55,1) infinite alternate;
+      will-change:transform;backface-visibility:hidden;
     }
-    
-    .sl-brand{display:flex;align-items:center;gap:7px;color:#fff;font-weight:800;font-size:17px;letter-spacing:2.5px}
-    .sl-brand-sub{font-weight:600;color:rgba(255,255,255,.75);font-size:14px;letter-spacing:1.5px}
-    .sl-badge{
-      font-size:9px;font-weight:700;padding:2px 7px;border-radius:calc(4px * var(--rk, 1));
-      background:rgba(255,255,255,.07);
-      border:1px solid rgba(255,255,255,.18);
-      color:#e4e4e7;letter-spacing:1px;
+    /* Ground: a faint lit floor, a soft dark shadow and a tight contact core.
+       The shadow shrinks and fades in step with the logo's float (same timing). */
+    .sl-ground{position:relative;width:260px;height:34px;margin-top:0}
+    .sl-pool{
+      position:absolute;inset:0;
+      background:radial-gradient(ellipse 50% 50% at 50% 50%, rgba(120,150,255,.20) 0%, rgba(150,170,255,.08) 50%, rgba(150,170,255,0) 100%);
     }
-    
-    .sl-status-container{display:flex;flex-direction:column;align-items:center;gap:6px}
-    .sl-status{font-size:11.5px;color:rgba(255,255,255,.65);letter-spacing:.3px;min-height:16px;text-align:center}
-    
-    .sl-dots{display:flex;gap:4px;align-items:center;justify-content:center}
-    .sl-dots span{
-      width:4px;height:4px;border-radius:50%;
-      background:rgba(255,255,255,0.6);
-      animation:sl-dot-pulse 1.4s ease-in-out infinite;
-    }
-    .sl-dots span:nth-child(2){animation-delay:.2s}
-    .sl-dots span:nth-child(3){animation-delay:.4s}
-    
-    .sl-footer{position:absolute;bottom:16px;display:flex;align-items:center;gap:12px;font-size:10px;color:rgba(255,255,255,.2);letter-spacing:.8px;z-index:2}
-    .sl-footer-text{user-select:none;-webkit-user-select:none}
-    .sl-skip-btn{
-      background:none;
-      border:none;
-      padding:2px 4px;
-      color:rgba(255,255,255,0.45);
-      font-size:11px;
-      font-weight:500;
-      font-family:inherit;
-      letter-spacing:.8px;
-      cursor:pointer;
-      text-decoration:underline;
-      text-underline-offset:3px;
-      text-decoration-color:rgba(255,255,255,0.3);
-      transition:color .18s ease, text-decoration-color .18s ease;
-      outline:none;
-      -webkit-app-region:no-drag;
-    }
-    .sl-skip-btn:hover{
-      color:#ffffff;
-      text-decoration-color:#ffffff;
-    }
-    .sl-skip-btn:active{
-      color:rgba(255,255,255,0.8);
-      text-decoration-color:rgba(255,255,255,0.8);
+    .sl-shadow{
+      position:absolute;left:50%;top:50%;width:132px;height:20px;margin:-10px 0 0 -66px;
+      background:
+        radial-gradient(ellipse 28% 38% at 50% 50%, rgba(0,0,0,.95) 0%, rgba(0,0,0,0) 100%),
+        radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0,0,0,.8) 0%, rgba(0,0,0,.45) 50%, rgba(0,0,0,0) 100%);
+      animation:sl-slab 2.6s cubic-bezier(.45,0,.55,1) infinite alternate;
+      will-change:transform,opacity;
     }
 
-    @keyframes sl-stars-drift{
-      from{background-position:0 0}
-      to{background-position:-1200px 0}
+    .sl-title{
+      margin-top:26px;font-size:22px;line-height:1;font-weight:700;color:#f1f0ec;letter-spacing:2px;
     }
-    @keyframes sl-stars-twinkle{
-      0%{opacity:0.35}
-      50%{opacity:0.8}
-      100%{opacity:0.45}
+    .sl-title{display:flex;align-items:center;gap:10px}
+    .sl-beta{
+      font-size:9px;font-weight:900;line-height:1;letter-spacing:1px;padding:3px 6px;
+      border-radius:calc(4px * var(--rk, 1));
+      background:linear-gradient(135deg,#f59e0b,#ef4444);
+      color:#fff;text-shadow:0 1px 2px rgba(0,0,0,0.4);
+      box-shadow:0 0 10px rgba(245,158,11,0.4);
+      transform:translateY(3px);
     }
-    @keyframes sl-breathe{
-      0%,100%{transform:scale(1)}
-      50%{transform:scale(1.035)}
+
+    .sl-meter{width:240px;margin-top:30px}
+    .sl-cells{
+      position:relative;width:240px;height:4px;border-radius:4px;
+      background:#272930;overflow:hidden;
     }
-    @keyframes sl-pulse{
-      0%,100%{transform:scale(0.95);opacity:0.4}
-      50%{transform:scale(1.18);opacity:0.9}
+    .sl-fill-clip{
+      position:absolute;inset:0;border-radius:4px;
+      background:#e4e3dd;
+      transform:scaleX(0);transform-origin:left center;
+      will-change:transform;
     }
-    @keyframes sl-dot-pulse{
-      0%,80%,100%{transform:scale(0.7);opacity:0.3}
-      40%{transform:scale(1.2);opacity:1}
+    .sl-readout{
+      display:flex;justify-content:space-between;margin-top:10px;
+      font-size:12px;color:#7d8087;letter-spacing:.01em;font-variant-numeric:tabular-nums;
+    }
+    #splash-status-text{min-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+    #splash-percent{color:#b9b8b1}
+
+    .sl-version{
+      position:absolute;bottom:17px;left:20px;z-index:3;font-size:12px;color:#5b5e66;
+      font-variant-numeric:tabular-nums;opacity:0;transition:opacity .4s ease;
+    }
+    .sl-version.on{opacity:1}
+    .sl-tip{
+      position:absolute;bottom:17px;left:50%;transform:translateX(-50%);z-index:3;
+      width:60%;max-width:520px;text-align:center;font-size:12px;line-height:16px;color:#6d7078;
+      white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+      transition:opacity .35s ease;
+    }
+    .sl-tip.off{opacity:0}
+    .sl-footer{position:absolute;bottom:16px;right:20px;z-index:3}
+    .sl-skip-btn{
+      background:none;border:none;padding:2px 4px;
+      color:#5b5e66;font-size:12px;font-family:inherit;
+      cursor:pointer;outline:none;-webkit-app-region:no-drag;
+    }
+    .sl-skip-btn:hover{color:#ecebe6}
+    .sl-skip-btn:focus-visible{color:#ecebe6;outline:1px solid #5b5e66;outline-offset:2px}
+
+    @keyframes sl-in{from{opacity:0}to{opacity:1}}
+    @keyframes sl-bob{from{transform:translate3d(0,4px,0)}to{transform:translate3d(0,-10px,0)}}
+    @keyframes sl-slab{from{transform:scale(1,1);opacity:1}to{transform:scale(.66,.7);opacity:.5}}
+    @keyframes sl-float{
+      0%{transform:translate3d(0,0,0);opacity:0}
+      15%{opacity:var(--p-op,.45)}
+      80%{opacity:var(--p-op,.45)}
+      100%{transform:translate3d(var(--p-dx,0px),-120px,0);opacity:0}
+    }
+    .sl-particles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
+    .sl-particles span{
+      position:absolute;width:2px;height:2px;background:#8fa8ff;opacity:0;
+      will-change:transform,opacity;
+      animation:sl-float var(--p-dur,7s) linear var(--p-del,0s) infinite;
+    }
+    .sl-particles span:nth-child(1){left:14%;top:78%;width:3px;height:3px;--p-dur:7.5s;--p-del:-1.2s;--p-dx:8px;--p-op:.35}
+    .sl-particles span:nth-child(2){left:24%;top:64%;--p-dur:6.2s;--p-del:-3.8s;--p-dx:-6px;--p-op:.5}
+    .sl-particles span:nth-child(3){left:35%;top:82%;--p-dur:8.4s;--p-del:-2.1s;--p-dx:10px;--p-op:.3}
+    .sl-particles span:nth-child(4){left:46%;top:72%;width:3px;height:3px;background:#e4e3dd;--p-dur:6.8s;--p-del:-4.5s;--p-dx:-8px;--p-op:.28}
+    .sl-particles span:nth-child(5){left:57%;top:80%;--p-dur:7.2s;--p-del:-0.6s;--p-dx:6px;--p-op:.45}
+    .sl-particles span:nth-child(6){left:66%;top:68%;width:3px;height:3px;--p-dur:9s;--p-del:-5.2s;--p-dx:-10px;--p-op:.32}
+    .sl-particles span:nth-child(7){left:76%;top:76%;--p-dur:6.5s;--p-del:-2.9s;--p-dx:7px;--p-op:.48}
+    .sl-particles span:nth-child(8){left:86%;top:62%;background:#e4e3dd;--p-dur:7.8s;--p-del:-1.7s;--p-dx:-6px;--p-op:.26}
+    .sl-particles span:nth-child(9){left:20%;top:42%;--p-dur:8.8s;--p-del:-6.1s;--p-dx:5px;--p-op:.25}
+    .sl-particles span:nth-child(10){left:79%;top:46%;--p-dur:7.4s;--p-del:-3.3s;--p-dx:-7px;--p-op:.3}
+    @media (prefers-reduced-motion:reduce){
+      .sl-wrap,.sl-tip,.sl-footer,.sl-logo,.sl-shadow,.sl-particles span{animation:none}
+      .sl-tip{transition:none}
     }
   </style>
 
@@ -178,43 +158,50 @@
   <!-- ═══ Startup Splash (renders instantly — styles are inline above) ═══ -->
   <div id="startup-splash-screen" data-tauri-drag-region>
     <div class="sl-drag" data-tauri-drag-region></div>
-    <div class="sl-stars-layer" aria-hidden="true" data-tauri-drag-region>
-      <div class="sl-stars-1"></div>
-      <div class="sl-stars-2"></div>
-    </div>
+    <div class="sl-grid" aria-hidden="true" data-tauri-drag-region></div>
+    <div class="sl-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <div class="sl-wrap" data-tauri-drag-region>
-      <div class="sl-ring-container" data-tauri-drag-region>
-        <div class="sl-glow-bg" data-tauri-drag-region></div>
-        <svg class="sl-svg" viewBox="0 0 120 120" aria-hidden="true">
-          <defs>
-            <linearGradient id="sl-grad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stop-color="#ffffff"/>
-              <stop offset="50%" stop-color="#d4d4d8"/>
-              <stop offset="100%" stop-color="#8a8a93"/>
-            </linearGradient>
-          </defs>
-          <circle class="sl-track" cx="60" cy="60" r="52"/>
-          <circle id="splash-ring-arc" class="sl-arc" cx="60" cy="60" r="52"/>
-        </svg>
+      <div class="sl-stage" data-tauri-drag-region>
         <img class="sl-logo" src="/src/assets/logo.png" alt="" data-tauri-drag-region />
       </div>
-      <div class="sl-brand" data-tauri-drag-region>
-        <span>ZERO</span>
-        <span class="sl-brand-sub">LAUNCHER</span>
-        <span class="sl-badge">BETA</span>
+      <div class="sl-ground" aria-hidden="true"><div class="sl-pool"></div><div class="sl-shadow"></div></div>
+      <div class="sl-title" data-tauri-drag-region><span>ZERO LAUNCHER</span><span class="sl-beta">BETA</span></div>
+      <div class="sl-meter" aria-hidden="true">
+        <div class="sl-cells"><div id="splash-ring-arc" class="sl-fill-clip"></div></div>
       </div>
-      <div class="sl-status-container" data-tauri-drag-region>
-        <div id="splash-status-text" class="sl-status">Starting up…</div>
-        <div class="sl-dots" aria-hidden="true">
-          <span></span><span></span><span></span>
-        </div>
+      <div class="sl-readout" style="width:240px">
+        <span id="splash-status-text" role="status">Starting up…</span>
+        <span id="splash-percent">0%</span>
       </div>
     </div>
-    <div class="sl-footer" data-tauri-drag-region>
+    <div id="splash-version" class="sl-version"></div>
+    <div id="splash-tip" class="sl-tip" aria-live="off"></div>
+    <div class="sl-footer">
       <button type="button" id="splash-skip-btn" class="sl-skip-btn" title="Skip loading screen">Skip</button>
-      <span class="sl-footer-text">Zero Launcher</span>
     </div>
   </div>
+
+  <script>
+    (function(){
+      var tips=[
+        'Browse mods from Modrinth and CurseForge in the Discover tab.',
+        'Downloads can be paused and resumed from the downloads panel.',
+        'After a crash, the launcher can analyze the log for likely causes.',
+        'Turn on mod update checks at startup in Settings.',
+        'Java memory can be adjusted in Settings.',
+        'Instances can be launched straight from a shortcut.'
+      ];
+      var el=document.getElementById('splash-tip');
+      if(!el) return;
+      var i=Math.floor(Math.random()*tips.length);
+      el.textContent=tips[i];
+      var t=setInterval(function(){
+        if(!document.getElementById('startup-splash-screen')){clearInterval(t);return;}
+        el.classList.add('off');
+        setTimeout(function(){i=(i+1)%tips.length;el.textContent=tips[i];el.classList.remove('off');},360);
+      },3600);
+    })();
+  </script>
 
   <!-- ═══ Custom Title Bar ═══ -->
   <div id="custom-titlebar" data-tauri-drag-region>
