@@ -11417,38 +11417,72 @@ async function runUpdateAll(up, dlId) {
   const directory = getModsTargetDirectory();
   const type = activeContentType;
   const projectType = projectTypeForContentType(type);
+  const kindTitle = contentKindLabel(type).replace(/\b\w/g, c => c.toUpperCase());
   const updateAllBtn = document.getElementById('btn-update-all-mods');
   const updateAllIcon = updateAllBtn && updateAllBtn.querySelector('.update-icon');
   if (updateAllBtn) updateAllBtn.classList.add('is-downloading');
   if (updateAllIcon) updateAllIcon.innerHTML = '<span class="mini-spinner"></span>';
+
   let ok = 0;
-  try {
-    for (let i = 0; i < up.length; i++) {
+  let failed = 0;
+  let lastError = null;
+  let completed = 0;
+  const total = up.length;
+  const CONCURRENCY = 3;
+  let nextIdx = 0;
+
+  async function worker() {
+    while (nextIdx < total) {
       if (dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId)) break;
-      const u = up[i];
+      const idx = nextIdx++;
+      const u = up[idx];
+      if (!u || !u.file || !u.file.url || !u.file.filename) {
+        failed++;
+        lastError = 'Missing download URL or filename';
+        completed++;
+        continue;
+      }
       const modLabel = (u.mod && (u.mod.name || u.mod.file_name)) || u.file.filename;
       if (dlWidgetGeneric) {
-        dlWidgetGeneric.update(dlId, undefined, `${contentKindLabel(type).replace(/\b\w/g, c => c.toUpperCase())} ${i + 1} of ${up.length}: ${modLabel}`, (i / up.length) * 100);
+        dlWidgetGeneric.update(
+          dlId,
+          undefined,
+          `${kindTitle} ${Math.min(completed + 1, total)} of ${total}: ${modLabel}`,
+          (completed / total) * 100
+        );
       }
       try {
         await trackedDiscoverDownload(directory, projectType, u.file.url, u.file.filename, dlId, modLabel);
-        await deleteOldModFileIfReplaced(directory, u.mod.path, u.file.filename);
-        modUpdateInfo.delete(u.mod.path);
+        if (u.mod && u.mod.path) {
+          await deleteOldModFileIfReplaced(directory, u.mod.path, u.file.filename);
+          modUpdateInfo.delete(u.mod.path);
+        }
         ok++;
       } catch (e) {
-        console.error('Download failed', e);
+        failed++;
+        lastError = e && e.message ? e.message : String(e);
+        console.error('Update All download failed for', modLabel, e);
+      } finally {
+        completed++;
+        if (dlWidgetGeneric) {
+          dlWidgetGeneric.update(dlId, undefined, `${kindTitle} ${completed} of ${total}`, (completed / total) * 100);
+        }
       }
     }
+  }
+
+  try {
+    const workers = Array.from({ length: Math.min(CONCURRENCY, total) }, () => worker());
+    await Promise.all(workers);
   } finally {
     if (updateAllBtn) updateAllBtn.classList.remove('is-downloading');
     if (updateAllIcon) updateAllIcon.innerHTML = DOWNLOAD_ICON_SVG;
   }
-  return ok;
+  return { ok, failed, lastError };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   const checkBtn = document.getElementById('btn-check-updates');
-  const updateAllBtn = document.getElementById('btn-update-all-mods');
   const fixBtn = document.getElementById('btn-fix-mods');
   const fixInline = document.getElementById('fix-mods-inline');
   const fixInstallDeps = document.getElementById('fix-install-deps');
@@ -11465,51 +11499,6 @@ document.addEventListener('DOMContentLoaded', () => {
         showToast(up.length === 0 ? 'No updates found' : `${up.length} update(s) available`, up.length === 0 ? 'success' : 'info');
         // Reload so each updatable mod's card shows its green Update button.
         await loadMods();
-      } finally {
-        setUpdateButtonsBusy(false);
-      }
-    });
-  }
-
-  if (updateAllBtn) {
-    updateAllBtn.addEventListener('click', async () => {
-      // Can't kick off Update All while a check (manual or the launch-time
-      // automatic one) is still running — wait for it to finish first.
-      if (modsUpdateCheckBusy) return;
-      const target = getModsTargetInstance();
-      const directory = getModsTargetDirectory();
-      setUpdateButtonsBusy(true);
-      try {
-        // Reuse a check that already ran for this directory (manual "Check
-        // Updates", the auto-check on selecting the instance, etc.) instead
-        // of unconditionally re-scanning every mod again — that redundant
-        // rescan was the "checks for updates even though I already checked"
-        // behavior. Only run a fresh check if nothing's been checked yet.
-        let up;
-        const existing = modUpdateInfoByDir.get(modsCacheKey(target, directory, activeContentType));
-        if (existing && existing.size > 0) {
-          up = Array.from(existing.values());
-        } else {
-          showToast('Checking for updates…', 'info');
-          up = await runCheckUpdates();
-        }
-        if (up.length === 0) {
-          showToast('No updates found', 'success');
-          return;
-        }
-        const unitLabel = contentKindLabel(activeContentType);
-        showToast(`Updating ${up.length} ${unitLabel}(s) (may take a while)...`, 'info');
-        const dlId = genDlId('mods-update-all');
-        if (dlWidgetGeneric) dlWidgetGeneric.begin(dlId, `Updating ${up.length} ${unitLabel}(s)…`, 'Starting…', { icon: 'update' });
-        if (dlWidgetGeneric) dlWidgetGeneric.seedFiles(dlId, up.map(u => (u.mod && (u.mod.name || u.mod.file_name)) || u.file.filename));
-        let ok = 0;
-        try {
-          ok = await runUpdateAll(up, dlId);
-        } finally {
-          if (dlWidgetGeneric) dlWidgetGeneric.end(dlId, ok > 0, `Updated ${ok} of ${up.length} ${unitLabel}(s)`);
-        }
-        await loadMods();
-        showToast(`Updated ${ok} of ${up.length} mod(s)`, ok > 0 ? 'success' : 'error');
       } finally {
         setUpdateButtonsBusy(false);
       }
