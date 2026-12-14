@@ -7992,16 +7992,6 @@ function setUpdateButtonsBusy(busy) {
   modsUpdateCheckBusy = busy;
   const checkBtn = document.getElementById('btn-check-updates');
   if (checkBtn) checkBtn.disabled = busy;
-  refreshUpdateAllButtonState();
-}
-
-// Update All should only be clickable when there's actually something to
-// update — busy (a check is running) or an empty result both mean there's
-// nothing useful it could do right now.
-function refreshUpdateAllButtonState() {
-  const updateAllBtn = document.getElementById('btn-update-all-mods');
-  if (!updateAllBtn) return;
-  updateAllBtn.disabled = modsUpdateCheckBusy || modUpdateInfo.size === 0;
 }
 
 
@@ -8026,7 +8016,6 @@ async function checkUpdatesForDirectory(directory, instance, type = activeConten
 
 function refreshUpdateButtonsOnVisibleCards() {
   const grid = document.getElementById('mods-grid');
-  refreshUpdateAllButtonState();
   if (!grid) return;
   grid.querySelectorAll('.mod-card').forEach(card => {
     const btn = card.querySelector('.btn-update-mod');
@@ -8684,7 +8673,6 @@ function setContentType(type) {
   const countEl = document.getElementById('mods-count');
   const rightPanel = document.querySelector('.mods-top-panel-right');
   const subpanel = document.getElementById('modpack-mods-subpanel');
-  const updateAllBtn = document.getElementById('btn-update-all-mods');
   const checkUpdatesBtn = document.getElementById('btn-check-updates');
   const fixModsRunBtn = document.getElementById('btn-fix-mods-run');
   const fixModsWrapper = document.querySelector('.fix-mods-wrapper');
@@ -8718,9 +8706,8 @@ function setContentType(type) {
   if (exportBtn) exportBtn.style.display = modOnlyDisplay;
   if (importBtn) importBtn.style.display = modOnlyDisplay;
   if (addServerBtn) addServerBtn.style.display = type === 'server' ? '' : 'none';
-  // Update All / Check Updates don't apply to screenshots, worlds, or servers
+  // Check Updates doesn't apply to screenshots, worlds, or servers
   const canUpdate = type === 'mod' || type === 'resourcepack' || type === 'shaderpack';
-  if (updateAllBtn) updateAllBtn.style.display = canUpdate ? '' : 'none';
   if (checkUpdatesBtn) checkUpdatesBtn.style.display = canUpdate ? '' : 'none';
   if (openBtn) openBtn.title = `Open this instance's ${label.toLowerCase()} folder`;
   // The screenshots, worlds, and servers grids use their own CSS layout classes
@@ -8960,14 +8947,12 @@ async function loadMods(opts) {
 
   // Update top toolbar action buttons visibility
   const isModpackView = isModpackInstance && activeModsView === 'modpack';
-  const updateAllBtn = document.getElementById('btn-update-all-mods');
   const checkUpdatesBtn = document.getElementById('btn-check-updates');
   const fixModsRunBtn = document.getElementById('btn-fix-mods-run');
   const fixModsWrapper = document.querySelector('.fix-mods-wrapper');
   if (checkUpdatesBtn) checkUpdatesBtn.style.display = isModpackView ? 'none' : '';
   if (fixModsRunBtn) fixModsRunBtn.style.display = isModpackView ? 'none' : '';
   if (fixModsWrapper) fixModsWrapper.style.display = isModpackView ? 'none' : '';
-  if (updateAllBtn) updateAllBtn.style.display = isModpackView ? 'none' : '';
 
   const hintEl = document.getElementById('modpack-subpanel-hint');
   if (hintEl) {
@@ -9079,7 +9064,6 @@ async function loadPacksGrid(type, auto) {
   const directory = targetInstance ? (targetInstance.directory || settings.game_directory) : settings.game_directory;
 
   modUpdateInfo = modUpdateInfoByDir.get(modsCacheKey(targetInstance, directory, type)) || new Map();
-  refreshUpdateAllButtonState();
 
   const preservedIcons = new Map();
   grid.querySelectorAll('.mod-card').forEach(card => {
@@ -11411,74 +11395,6 @@ async function runCheckUpdates() {
   const target = getModsTargetInstance();
   const directory = getModsTargetDirectory();
   return checkUpdatesForDirectory(directory, target, activeContentType);
-}
-
-async function runUpdateAll(up, dlId) {
-  const directory = getModsTargetDirectory();
-  const type = activeContentType;
-  const projectType = projectTypeForContentType(type);
-  const kindTitle = contentKindLabel(type).replace(/\b\w/g, c => c.toUpperCase());
-  const updateAllBtn = document.getElementById('btn-update-all-mods');
-  const updateAllIcon = updateAllBtn && updateAllBtn.querySelector('.update-icon');
-  if (updateAllBtn) updateAllBtn.classList.add('is-downloading');
-  if (updateAllIcon) updateAllIcon.innerHTML = '<span class="mini-spinner"></span>';
-
-  let ok = 0;
-  let failed = 0;
-  let lastError = null;
-  let completed = 0;
-  const total = up.length;
-  const CONCURRENCY = 3;
-  let nextIdx = 0;
-
-  async function worker() {
-    while (nextIdx < total) {
-      if (dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId)) break;
-      const idx = nextIdx++;
-      const u = up[idx];
-      if (!u || !u.file || !u.file.url || !u.file.filename) {
-        failed++;
-        lastError = 'Missing download URL or filename';
-        completed++;
-        continue;
-      }
-      const modLabel = (u.mod && (u.mod.name || u.mod.file_name)) || u.file.filename;
-      if (dlWidgetGeneric) {
-        dlWidgetGeneric.update(
-          dlId,
-          undefined,
-          `${kindTitle} ${Math.min(completed + 1, total)} of ${total}: ${modLabel}`,
-          (completed / total) * 100
-        );
-      }
-      try {
-        await trackedDiscoverDownload(directory, projectType, u.file.url, u.file.filename, dlId, modLabel);
-        if (u.mod && u.mod.path) {
-          await deleteOldModFileIfReplaced(directory, u.mod.path, u.file.filename);
-          modUpdateInfo.delete(u.mod.path);
-        }
-        ok++;
-      } catch (e) {
-        failed++;
-        lastError = e && e.message ? e.message : String(e);
-        console.error('Update All download failed for', modLabel, e);
-      } finally {
-        completed++;
-        if (dlWidgetGeneric) {
-          dlWidgetGeneric.update(dlId, undefined, `${kindTitle} ${completed} of ${total}`, (completed / total) * 100);
-        }
-      }
-    }
-  }
-
-  try {
-    const workers = Array.from({ length: Math.min(CONCURRENCY, total) }, () => worker());
-    await Promise.all(workers);
-  } finally {
-    if (updateAllBtn) updateAllBtn.classList.remove('is-downloading');
-    if (updateAllIcon) updateAllIcon.innerHTML = DOWNLOAD_ICON_SVG;
-  }
-  return { ok, failed, lastError };
 }
 
 document.addEventListener('DOMContentLoaded', () => {
