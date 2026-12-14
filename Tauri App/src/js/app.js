@@ -8967,7 +8967,6 @@ async function loadMods(opts) {
   if (modpackTabBtn) modpackTabBtn.classList.toggle('active', activeModsView === 'modpack');
 
   modUpdateInfo = modUpdateInfoByDir.get(modsCacheKey(targetInstance, directory)) || new Map();
-  if (!isModpackView) refreshUpdateAllButtonState();
 
   const preservedIcons = new Map();
   grid.querySelectorAll('.mod-card').forEach(card => {
