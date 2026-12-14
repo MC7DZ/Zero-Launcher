@@ -8720,10 +8720,6 @@ function setContentType(type) {
   if (type !== 'mod' && subpanel) subpanel.classList.add('hidden');
 
   if (isManageable) {
-    if (canUpdate) {
-      if (checkUpdatesBtn) checkUpdatesBtn.style.display = '';
-      if (updateAllBtn) updateAllBtn.style.display = '';
-    }
     showModsTabLoading();
     Promise.resolve(loadMods()).catch(() => {}).finally(() => hideModsTabLoading());
   } else {
