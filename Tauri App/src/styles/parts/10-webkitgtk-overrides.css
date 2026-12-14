@@ -94,20 +94,6 @@
   transition: opacity 0.3s ease;
 }
 
-/* ── Splash screen scale animations: stop them on WebKitGTK.
-      sl-breathe and sl-pulse both animate `transform: scale()`, which can
-      cause a repaint per frame on WebKitGTK's software-ish path when the
-      element shares a layer with content that is simultaneously being laid
-      out during startup. The star drift/twinkle animations use only
-      background-position which is cheap and left running. ── */
-.is-webkit-gtk .sl-glow-bg {
-  animation: none !important;
-}
-.is-webkit-gtk .sl-logo {
-  animation: none !important;
-  transform: none;
-}
-
 /* ── Mods drag-and-drop overlay: contain painting so dragging a file over
       the mods tab doesn't force the entire page to be repainted on every
       pointermove. The overlay is position:fixed so it's already out of flow,

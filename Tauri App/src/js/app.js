@@ -20347,18 +20347,40 @@ function initCustomTitlebar() {
 // ══════════════════════════════════════════════════════════════════
 // BOOT & STARTUP LOADING SCREEN (Lightweight for WebKitGTK)
 // ══════════════════════════════════════════════════════════════════
-const SPLASH_CIRCUMFERENCE = 2 * Math.PI * 52; // r=52 matches SVG
 
 let splashSkipRequested = false;
 
+let splashTarget = 0;
+let splashCurrent = 0;
+let splashRaf = 0;
+let splashLastT = 0;
+
+// Glides the bar toward the latest reported progress every frame, so it moves
+// continuously even when updates arrive in big jumps.
+function splashTick(t) {
+  const arc = document.getElementById('splash-ring-arc');
+  if (!arc) { splashRaf = 0; return; }
+  const dt = splashLastT ? Math.min(64, t - splashLastT) : 16;
+  splashLastT = t;
+  const k = 1 - Math.exp(-dt / 260); // ~260ms time constant, frame-rate independent
+  splashCurrent += (splashTarget - splashCurrent) * k;
+  if (Math.abs(splashTarget - splashCurrent) < 0.05) splashCurrent = splashTarget;
+  arc.style.transform = 'scaleX(' + (splashCurrent / 100) + ')';
+  const pct = document.getElementById('splash-percent');
+  if (pct) pct.textContent = Math.round(splashCurrent) + '%';
+  if (splashCurrent !== splashTarget) {
+    splashRaf = requestAnimationFrame(splashTick);
+  } else {
+    splashRaf = 0;
+    splashLastT = 0;
+  }
+}
+
 function setStartupSplashProgress(percent, message) {
   if (splashSkipRequested) return;
-  const arc  = document.getElementById('splash-ring-arc');
   const text = document.getElementById('splash-status-text');
-  if (arc) {
-    const p = Math.min(100, Math.max(0, percent));
-    arc.style.strokeDashoffset = SPLASH_CIRCUMFERENCE * (1 - p / 100);
-  }
+  splashTarget = Math.min(100, Math.max(splashTarget, percent)); // never moves backwards
+  if (!splashRaf) splashRaf = requestAnimationFrame(splashTick);
   if (text && message) text.textContent = message;
 }
 
@@ -20527,7 +20549,7 @@ function hideStartupSplashScreen(immediate = false) {
     setTimeout(() => {
       try { splash.remove(); } catch (_) { splash.style.display = 'none'; }
     }, 250);
-  }, 150);
+  }, 450);
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
@@ -20541,6 +20563,15 @@ document.addEventListener('DOMContentLoaded', async () => {
       handleCliLaunch(args).catch(e => console.error('[CLI Launch] handleCliLaunch crashed:', e));
     }
   });
+
+  // Launcher version in the splash corner (filled in once the backend answers).
+  api.getSystemInfo().then((info) => {
+    const v = document.getElementById('splash-version');
+    if (v && info && info.launcher_version) {
+      v.textContent = 'v' + info.launcher_version;
+      v.classList.add('on');
+    }
+  }).catch(() => {});
 
   const skipBtn = document.getElementById('splash-skip-btn');
   if (skipBtn) {
