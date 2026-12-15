@@ -64,7 +64,7 @@ mslnk = "0.1"
 # Provides SetProcessWorkingSetSize + GetCurrentProcess for trim_memory().
 # Only the Threading feature is needed — everything else is gated off,
 # so this adds almost no size to the Windows binary.
-windows-sys = { version = "0.59", features = ["Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_System_Threading", "Win32_System_SystemInformation"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Lets us set GLib's "prgname" before any window is created. Tao/GTK never

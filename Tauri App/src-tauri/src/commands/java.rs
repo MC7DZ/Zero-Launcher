@@ -404,17 +404,84 @@ pub fn find_managed_java_for_major(major: i32) -> Option<PathBuf> {
         if let Some(home) = find_java_home(&dir, 4) {
             let exe_name = if cfg!(target_os = "windows") { "javaw.exe" } else { "java" };
             let exe = home.join("bin").join(exe_name);
-            if exe.is_file() {
-                return Some(exe);
-            }
             let fallback_name = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
             let fallback_exe = home.join("bin").join(fallback_name);
-            if fallback_exe.is_file() {
-                return Some(fallback_exe);
+            let found = if exe.is_file() {
+                Some(exe)
+            } else if fallback_exe.is_file() {
+                Some(fallback_exe)
+            } else {
+                None
+            };
+            if let Some(found) = found {
+                // A managed Java whose file exists but which can't be
+                // started (typically a musl build, or one for another CPU
+                // architecture, whose ELF loader is missing) makes the game
+                // launch fail with a bare "No such file or directory". Treat
+                // it as not installed so Smart Java Detection replaces it.
+                if managed_java_is_unstartable(&found) {
+                    let _ = fs::remove_dir_all(&dir);
+                    return None;
+                }
+                return Some(found);
             }
         }
     }
     None
+}
+
+/// True only when starting `exe` fails with "not found" even though the file
+/// exists — i.e. its dynamic loader is missing. Any other outcome (it ran,
+/// or failed for some unrelated reason) counts as usable, so a working Java
+/// is never deleted by mistake. Checked once per path per session.
+#[cfg(target_os = "linux")]
+fn managed_java_is_unstartable(exe: &Path) -> bool {
+    use std::sync::{Mutex, OnceLock};
+    static VERIFIED: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+    let verified = VERIFIED.get_or_init(|| Mutex::new(Vec::new()));
+    if verified.lock().map(|v| v.iter().any(|p| p == exe)).unwrap_or(false) {
+        return false;
+    }
+    let result = std::process::Command::new(exe)
+        .arg("-version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+        _ => {
+            if let Ok(mut v) = verified.lock() {
+                v.push(exe.to_path_buf());
+            }
+            false
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn managed_java_is_unstartable(_exe: &Path) -> bool {
+    false
+}
+
+/// Azul publishes separate glibc and musl builds for Linux. Without asking
+/// for one, the API can hand back the musl build, which won't start on
+/// Debian/Ubuntu/Fedora/Arch (no musl loader). Pick the one this system runs.
+#[cfg(target_os = "linux")]
+fn lib_c_query_param() -> &'static str {
+    let musl = fs::read_dir("/lib")
+        .ok()
+        .map(|rd| {
+            rd.flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("ld-musl-"))
+        })
+        .unwrap_or(false);
+    if musl { "&lib_c_type=musl" } else { "&lib_c_type=glibc" }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lib_c_query_param() -> &'static str {
+    ""
 }
 
 pub fn find_any_managed_java() -> Option<PathBuf> {
@@ -513,11 +580,12 @@ async fn download_java_via_azul(app: &AppHandle, major: i32) -> Result<JavaInsta
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
     let query_url = format!(
-        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={major}&os={os}&arch={arch}&archive_type={archive}&java_package_type=jdk&javafx_bundled=false&release_status=ga&availability_types=CA&latest=true&page=1&page_size=1",
+        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={major}&os={os}&arch={arch}&archive_type={archive}&java_package_type=jdk&javafx_bundled=false&release_status=ga&availability_types=CA&latest=true&page=1&page_size=1{libc}",
         major = major,
         os = jvm_os_string(),
         arch = jvm_arch_string(),
         archive = archive_extension(),
+        libc = lib_c_query_param(),
     );
 
     let packages: Vec<AzulPackage> = client

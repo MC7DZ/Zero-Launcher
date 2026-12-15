@@ -656,6 +656,7 @@ pub fn run() {
             commands::discover::discover_get_projects_batch,
             // Settings
             commands::settings::get_settings,
+            commands::settings::get_recommended_ram,
             commands::settings::save_settings,
             commands::settings::read_background_image,
             commands::settings::update_discord_presence,

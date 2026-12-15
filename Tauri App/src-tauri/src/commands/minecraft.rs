@@ -2603,6 +2603,18 @@ pub async fn launch_minecraft(
 
     // Build JVM arguments
     let mut args: Vec<String> = Vec::new();
+    // Never ask the JVM for more heap than the machine can give: on a small
+    // (e.g. 2–3 GB, no-swap) Linux box a 4 GB -Xmx starves the launcher's own
+    // WebView of memory, which shows up as a frozen UI.
+    let (max_ram, min_ram) = match clamp_heap_to_system_ram(max_ram, min_ram) {
+        Some((mx, mn)) => {
+            logger::warn_for_instance(&app, &state, &version_id, "LAUNCHER", &format!(
+                "Requested heap ({max_ram} MB max / {min_ram} MB min) is too large for this machine's RAM — using {mx} MB max / {mn} MB min"
+            ));
+            (mx, mn)
+        }
+        None => (max_ram, min_ram),
+    };
     args.push(format!("-Xmx{}m", max_ram));
     args.push(format!("-Xms{}m", min_ram));
     // Deliberately NOT forcing java.net.preferIPv4Stack/preferIPv6Addresses
@@ -2756,6 +2768,9 @@ pub async fn launch_minecraft(
             }
         }
     }
+    // `current_dir` pointing at a missing folder makes spawn fail with the
+    // same "No such file or directory" as a missing executable.
+    let _ = std::fs::create_dir_all(&game_dir);
     let mut launch_command = tokio::process::Command::new(&launch_cmd.executable);
     launch_command
         .args(&args)
@@ -2823,7 +2838,10 @@ pub async fn launch_minecraft(
                 .spawn()
                 .map_err(|e| { fail_cleanup(); format!("Failed to start game: {e}") })?
         }
-        Err(e) => { fail_cleanup(); return Err(format!("Failed to start game: {e}")); }
+        Err(e) => {
+            fail_cleanup();
+            return Err(describe_spawn_failure(&e, &launch_cmd.executable, &game_dir));
+        }
     };
 
     // Trim launcher heap memory immediately so Minecraft gets maximum free RAM
@@ -4340,4 +4358,50 @@ pub async fn get_instance_disk_size(version_id: String, state: State<'_, AppStat
     })
     .await
     .map_err(|e| format!("Failed to compute instance size: {e}"))
+}
+
+/// Turns a bare "No such file or directory (os error 2)" from `spawn()` into
+/// something that says *which* path is the problem.
+fn describe_spawn_failure(e: &std::io::Error, exe: &std::path::Path, cwd: &std::path::Path) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        if !exe.exists() {
+            return format!("Failed to start game: the Java executable doesn't exist ({}). Re-select Java in Settings or delete the managed java folder so it re-downloads.", exe.display());
+        }
+        if !cwd.is_dir() {
+            return format!("Failed to start game: the game folder doesn't exist ({}).", cwd.display());
+        }
+        return format!(
+            "Failed to start game: {} exists but can't be started (its system loader is missing — usually a Java build for the wrong C library or CPU architecture). Delete the managed java folder so the right one is downloaded, or pick a system Java in Settings.",
+            exe.display()
+        );
+    }
+    format!("Failed to start game: {e}")
+}
+
+/// Linux only: returns reduced (max, min) heap sizes in MB when the requested
+/// ones would use more than ~70% of physical RAM, otherwise `None`.
+fn clamp_heap_to_system_ram(max_mb: u32, min_mb: u32) -> Option<(u32, u32)> {
+    #[cfg(target_os = "linux")]
+    {
+        let total_kb: u64 = std::fs::read_to_string("/proc/meminfo")
+            .ok()?
+            .lines()
+            .find(|l| l.starts_with("MemTotal:"))?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()?;
+        let cap = ((total_kb / 1024) * 70 / 100).max(1024) as u32;
+        if max_mb > cap {
+            let new_max = cap;
+            let new_min = min_mb.min(new_max);
+            return Some((new_max, new_min));
+        }
+        None
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (max_mb, min_mb);
+        None
+    }
 }

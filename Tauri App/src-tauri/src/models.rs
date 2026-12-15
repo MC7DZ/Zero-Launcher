@@ -1,5 +1,55 @@
 use serde::{Deserialize, Serialize};
 
+/// Total physical RAM of this machine in MB, or `None` if it can't be read.
+pub fn system_ram_mb() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let kb: u64 = std::fs::read_to_string("/proc/meminfo")
+            .ok()?
+            .lines()
+            .find(|l| l.starts_with("MemTotal:"))?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()?;
+        Some(kb / 1024)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut st: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        st.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut st) } != 0 {
+            Some(st.ullTotalPhys / 1024 / 1024)
+        } else {
+            None
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+        let bytes: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+        Some(bytes / 1024 / 1024)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+/// Sensible default `(min_mb, max_mb)` heap for the game on this machine:
+/// about half of physical RAM (the rest is left for the OS, the launcher's
+/// WebView and the game's own off-heap memory), rounded down to 256 MB,
+/// never below 1 GB and never above 8 GB (more rarely helps vanilla/modded
+/// Minecraft and makes GC pauses worse). Falls back to 4 GB if RAM is unknown.
+pub fn recommended_ram_mb() -> (u32, u32) {
+    let max = match system_ram_mb() {
+        Some(total) => (((total / 2) / 256) * 256).clamp(1024, 8192) as u32,
+        None => 4096,
+    };
+    (512.min(max), max)
+}
+
 /// Cleans up a directory/file path string that came from the frontend
 /// (typed by hand, pasted, or handed back by a native file/folder picker).
 ///
@@ -472,6 +522,10 @@ pub struct LauncherSettings {
     /// Internal marker: the "debug on by default" migration has run.
     #[serde(default = "default_true")]
     pub debug_default_applied: bool,
+    /// Internal marker: the one-time "pick game RAM from this system's RAM"
+    /// migration has run for this settings file.
+    #[serde(default)]
+    pub ram_auto_applied: bool,
     #[serde(default)]
     pub private_servers_ips: String,
 
@@ -579,7 +633,7 @@ fn default_bg_fit() -> String { "Cover".to_string() }
 fn default_bg_dim() -> u32 { 35 }
 fn default_bg_brightness() -> u32 { 100 }
 fn default_bg_anim_intensity() -> f64 { 1.0 }
-fn default_ram_gb() -> u32 { 3 }
+fn default_ram_gb() -> u32 { (recommended_ram_mb().1 / 1024).max(1) }
 fn default_launcher_max_ram() -> u32 { 500 }
 fn default_threads() -> u32 { 3 }
 fn default_rpc_custom_state() -> String { "In Zero Launcher".to_string() }
@@ -636,8 +690,8 @@ impl Default for LauncherSettings {
             jvm_args: String::new(),
             jvm_args_disabled: Vec::new(),
             default_zgc_enabled: true,
-            max_ram_mb: 4096,
-            min_ram_mb: 512,
+            max_ram_mb: recommended_ram_mb().1,
+            min_ram_mb: recommended_ram_mb().0,
             java_path: None,
             custom_java_paths: Vec::new(),
             always_launch_offline: false,
@@ -698,7 +752,7 @@ impl Default for LauncherSettings {
             notify_on_auto_mod_updates: true,
 
             enable_hardware_acceleration: default_hardware_acceleration(),
-            default_ram_gb: 3,
+            default_ram_gb: (recommended_ram_mb().1 / 1024).max(1),
             launcher_max_ram_mb: 500,
             enable_launcher_max_ram: true,
             extra_jvm_args: String::new(),
@@ -738,6 +792,7 @@ impl Default for LauncherSettings {
             unlock_dev_stuff: false,
             debug_mode: true,
             debug_default_applied: true,
+            ram_auto_applied: true,
             private_servers_ips: String::new(),
 
             network_mode: default_network_mode(),

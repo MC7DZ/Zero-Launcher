@@ -186,3 +186,12 @@ pub async fn read_background_image(path: String) -> Result<String, String> {
     let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
     Ok(format!("data:{mime};base64,{encoded}"))
 }
+
+/// Recommended `(min_mb, max_mb)` game heap for this machine, plus the
+/// machine's total RAM in MB (0 if unknown). Used by Settings to show a hint
+/// and to offer a "reset to recommended" action.
+#[tauri::command]
+pub async fn get_recommended_ram() -> Result<(u32, u32, u64), String> {
+    let (min, max) = crate::models::recommended_ram_mb();
+    Ok((min, max, crate::models::system_ram_mb().unwrap_or(0)))
+}

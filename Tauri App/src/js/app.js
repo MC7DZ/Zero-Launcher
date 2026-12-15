@@ -15667,6 +15667,10 @@ function populateSettingsUI() {
   if (elMinRam) elMinRam.value = settings.min_ram_mb || 512;
   const elMaxRam = document.getElementById('setting-max-ram');
   if (elMaxRam) elMaxRam.value = settings.max_ram_mb || 4096;
+  invoke('get_recommended_ram').then(([recMin, recMax, total]) => {
+    if (elMaxRam) elMaxRam.placeholder = `Recommended: ${recMax}` + (total ? ` (of ${total} MB)` : '');
+    if (elMinRam) elMinRam.placeholder = `Recommended: ${recMin}`;
+  }).catch(() => {});
   populateJavaDropdown(settings.java_path || '');
   const elJvmArgs = document.getElementById('setting-jvm-args');
   if (elJvmArgs) elJvmArgs.value = settings.jvm_args || '';
@@ -18343,26 +18347,54 @@ function initRunningInstancesWidget() {
 
   // Live updates: the backend fires this whenever an instance starts or
   // stops, so the buttons/Play button stay in sync without polling.
-  api.onRunningInstancesChanged(async () => {
-    await refreshRunningInstances();
-    playtimeAdvancementsGeneration++;
-    renderGlobalPlaytimeStats();
+  // Both events usually arrive together (and several times in a row when a
+  // launch fails), and each used to kick off a full refresh of its own — a
+  // storm of duplicate IPC calls and re-renders that can stall a slow
+  // WebView. Run at most one refresh at a time and fold everything that
+  // arrives meanwhile into a single follow-up run.
+  let refreshBusy = false;
+  let refreshAgain = false;
+  let refreshNeedsRunning = false;
+  const runCoalescedRefresh = async () => {
+    if (refreshBusy) { refreshAgain = true; return; }
+    refreshBusy = true;
+    try {
+      do {
+        refreshAgain = false;
+        const full = refreshNeedsRunning;
+        refreshNeedsRunning = false;
+        try {
+          if (full) {
+            await refreshRunningInstances();
+            playtimeAdvancementsGeneration++;
+            renderGlobalPlaytimeStats();
+          } else {
+            await refreshInstances();
+            const currentInst = getInstances().find(i => i.version_id === selectedInstanceId);
+            const lastPlayedEl = document.getElementById('info-last-played');
+            if (lastPlayedEl && currentInst) lastPlayedEl.textContent = formatLastPlayed(currentInst.last_played_at);
+            updateSelectedInstancePlaytimeDisplay();
+            renderPlaytimeChart();
+            renderGlobalPlaytimeStats();
+          }
+        } catch (e) {
+          console.error('Failed to refresh on instance change', e);
+        }
+        // Let the UI thread breathe (paint, input, heartbeat) between runs.
+        if (refreshAgain) await new Promise(r => setTimeout(r, 150));
+      } while (refreshAgain);
+    } finally {
+      refreshBusy = false;
+    }
+  };
+
+  api.onRunningInstancesChanged(() => {
+    refreshNeedsRunning = true;
+    return runCoalescedRefresh();
   });
 
   // Live updates: instances list changed (playtime saved, launch counts, timestamps)
-  api.onInstancesChanged(async () => {
-    try {
-      await refreshInstances();
-      const currentInst = getInstances().find(i => i.version_id === selectedInstanceId);
-      const lastPlayedEl = document.getElementById('info-last-played');
-      if (lastPlayedEl && currentInst) lastPlayedEl.textContent = formatLastPlayed(currentInst.last_played_at);
-      updateSelectedInstancePlaytimeDisplay();
-      renderPlaytimeChart();
-      renderGlobalPlaytimeStats();
-    } catch (e) {
-      console.error('Failed to refresh on instances-changed', e);
-    }
-  });
+  api.onInstancesChanged(() => runCoalescedRefresh());
 
   // Live updates: the backend watches each running instance's game log and
   // fires this the instant it sees an advancement/goal/challenge line, so

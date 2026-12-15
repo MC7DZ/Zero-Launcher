@@ -431,6 +431,22 @@ impl AppState {
                 settings.debug_default_applied = true;
             }
 
+            // One-time: settings files written before RAM was chosen from
+            // the system's memory still hold the old fixed 4096 MB default.
+            // If that value is still untouched and this machine can't
+            // comfortably give the game that much, switch to the
+            // recommended size. A value the user set themselves is kept.
+            if raw.get("ram_auto_applied").is_none() {
+                let (rec_min, rec_max) = crate::models::recommended_ram_mb();
+                if settings.max_ram_mb == 4096 && rec_max < 4096 {
+                    settings.max_ram_mb = rec_max;
+                    if settings.min_ram_mb > rec_max {
+                        settings.min_ram_mb = rec_min;
+                    }
+                }
+                settings.ram_auto_applied = true;
+            }
+
             if raw.get("on_game_close").is_none() {
                 settings.on_game_close = if settings.restore_launcher_on_game_close {
                     "show".to_string()
