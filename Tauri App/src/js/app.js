@@ -20174,7 +20174,13 @@ function initCustomTitlebar() {
     setTimeout(() => { toggleMaxBusy = false; }, 400);
   };
 
+  // Debounced: when the UI is lagging, impatient clicks used to queue up
+  // several close requests (5 in one second in a real crash log).
+  let closeBusy = false;
   const doClose = async () => {
+    if (closeBusy) return;
+    closeBusy = true;
+    setTimeout(() => { closeBusy = false; }, 1500);
     try { await invoke('window_close'); } catch (_) {
       try { await window.__TAURI__?.window?.getCurrentWindow?.()?.close(); } catch (_) {}
     }

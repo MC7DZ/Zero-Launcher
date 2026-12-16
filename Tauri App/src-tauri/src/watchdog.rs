@@ -73,6 +73,15 @@ static RELAUNCHED_ONCE: AtomicBool = AtomicBool::new(false);
 static LOCALHOST_PROBED: AtomicBool = AtomicBool::new(false);
 /// How long a never-loaded http(s) page waits before we probe its server.
 const LOCALHOST_PROBE_AFTER_MS: u64 = 5_000;
+/// Last time the machine itself was visibly starved (this thread woke up
+/// much later than scheduled). 0 = never.
+static LAST_STARVE_MS: AtomicU64 = AtomicU64::new(0);
+/// A watchdog tick later than this means the whole system is struggling.
+const STARVE_TICK_MS: u64 = 2_000;
+/// How long after a starved tick we stay lenient.
+const STARVE_MEMORY_MS: u64 = 60_000;
+/// While lenient, freeze threshold / startup grace are multiplied by this.
+const STARVE_LIMIT_FACTOR: u64 = 3;
 static LAST_CONTEXT: Mutex<String> = Mutex::new(String::new());
 
 fn now_ms() -> u64 {
@@ -121,11 +130,23 @@ fn watchdog_enabled(app: &AppHandle) -> bool {
 /// Returns `Some((url, error))` when the server is NOT reachable.
 fn probe_frontend_server(window: &tauri::WebviewWindow) -> Option<(String, String)> {
     use std::net::{TcpStream, ToSocketAddrs};
+    // Only `tauri dev` serves the UI from a real HTTP server (Vite). In a
+    // release build the page is served by Tauri itself, and on Windows its
+    // address is `http://tauri.localhost/` — a *virtual* host that exists only
+    // inside WebView2 and can never be resolved through DNS. Probing it always
+    // "fails", so on a slow PC (page needs > 5 s to start) a perfectly healthy
+    // launcher was reported as "Frontend failed to load".
+    if !tauri::is_dev() {
+        return None;
+    }
     let url = window.url().ok()?;
     if !matches!(url.scheme(), "http" | "https") {
         return None;
     }
     let host = url.host_str()?.to_string();
+    if host == "tauri.localhost" {
+        return None;
+    }
     let port = url.port_or_known_default()?;
     let addrs = match (host.as_str(), port).to_socket_addrs() {
         Ok(a) => a.collect::<Vec<_>>(),
@@ -211,6 +232,21 @@ fn record_beat(app: &AppHandle, seq: u64, context: Option<String>) {
     }
 }
 
+/// Called whenever the main webview starts loading a page — first start,
+/// a watchdog reload, or the window being re-created after "close to tray".
+///
+/// Without this, a re-created window kept the *previous* page's "has sent a
+/// heartbeat" state, so the new page only got the short 10 s freeze threshold
+/// instead of the 20 s startup grace — and on a slow PC it was "frozen" and
+/// reloaded while it was still loading.
+pub fn page_load_started() {
+    let now = now_ms();
+    LOAD_MS.store(now, Ordering::SeqCst);
+    LAST_BEAT_MS.store(now, Ordering::SeqCst);
+    HAS_BEAT.store(false, Ordering::SeqCst);
+    LOCALHOST_PROBED.store(false, Ordering::SeqCst);
+}
+
 // ── watchdog thread ──────────────────────────────────────────────────────────
 
 pub fn start(app: AppHandle) {
@@ -248,6 +284,10 @@ fn run(app: AppHandle) {
         last_tick = tick_now;
 
         let now = now_ms();
+
+        if tick_gap > STARVE_TICK_MS {
+            LAST_STARVE_MS.store(now.max(1), Ordering::SeqCst);
+        }
 
         // System was suspended / this thread was starved: the page's timers
         // were frozen along with everything else. Not a UI freeze.
@@ -289,6 +329,15 @@ fn run(app: AppHandle) {
             (beat_age, FREEZE_THRESHOLD_MS)
         } else {
             (now.saturating_sub(load_ms), STARTUP_GRACE_MS)
+        };
+
+        // The machine is thrashing (low RAM / CPU hogged by the game): the
+        // page is slow, not dead, and reloading only makes it worse.
+        let last_starve = LAST_STARVE_MS.load(Ordering::SeqCst);
+        let limit = if last_starve != 0 && now.saturating_sub(last_starve) < STARVE_MEMORY_MS {
+            limit * STARVE_LIMIT_FACTOR
+        } else {
+            limit
         };
 
         if silent_for < SUSPECT_AFTER_MS {

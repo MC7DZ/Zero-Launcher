@@ -4378,30 +4378,19 @@ fn describe_spawn_failure(e: &std::io::Error, exe: &std::path::Path, cwd: &std::
     format!("Failed to start game: {e}")
 }
 
-/// Linux only: returns reduced (max, min) heap sizes in MB when the requested
-/// ones would use more than ~70% of physical RAM, otherwise `None`.
+/// Returns reduced (max, min) heap sizes in MB when the requested ones would
+/// use more than a safe share of physical RAM, otherwise `None`.
+///
+/// Linux keeps the original 70 % cap. On Windows/macOS the cap is 60 %: the
+/// OS, the launcher's WebView2 and the JVM's off-heap memory (ZGC especially)
+/// need the rest, and a 4 GB `-Xmx` on a 4 GB PC makes the whole system
+/// thrash, which freezes the launcher UI too.
 fn clamp_heap_to_system_ram(max_mb: u32, min_mb: u32) -> Option<(u32, u32)> {
-    #[cfg(target_os = "linux")]
-    {
-        let total_kb: u64 = std::fs::read_to_string("/proc/meminfo")
-            .ok()?
-            .lines()
-            .find(|l| l.starts_with("MemTotal:"))?
-            .split_whitespace()
-            .nth(1)?
-            .parse()
-            .ok()?;
-        let cap = ((total_kb / 1024) * 70 / 100).max(1024) as u32;
-        if max_mb > cap {
-            let new_max = cap;
-            let new_min = min_mb.min(new_max);
-            return Some((new_max, new_min));
-        }
-        None
+    let total_mb = crate::models::system_ram_mb()?;
+    let pct: u64 = if cfg!(target_os = "linux") { 70 } else { 60 };
+    let cap = (total_mb * pct / 100).max(1024) as u32;
+    if max_mb > cap {
+        return Some((cap, min_mb.min(cap)));
     }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (max_mb, min_mb);
-        None
-    }
+    None
 }

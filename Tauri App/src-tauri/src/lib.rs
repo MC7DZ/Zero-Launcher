@@ -336,7 +336,14 @@ pub fn run() {
         // silently no-ops or falls back to a broken path-less <input type=file>.
         .plugin(tauri_plugin_dialog::init())
         // Verbose diagnostics: page loads + every window event (throttled).
-        .on_page_load(|webview, payload| diagnostics::trace_page_load(webview, payload))
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                watchdog::page_load_started();
+            }
+            diagnostics::trace_page_load(webview, payload)
+        })
         .on_window_event(|window, event| diagnostics::trace_window_event(window, event))
         .setup(|app| {
             // Very first thing on every launch: make sure the launcher is
