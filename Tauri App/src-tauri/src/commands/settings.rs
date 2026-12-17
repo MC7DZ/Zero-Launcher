@@ -8,9 +8,7 @@ use crate::state::AppState;
 pub async fn get_settings(
     state: State<'_, AppState>,
 ) -> Result<LauncherSettings, String> {
-    let mut settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    // First-launch accent/animation pick, until the user chooses their own.
-    crate::boot_appearance::overlay(&mut settings);
+    let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     Ok(settings)
 }
 
@@ -41,7 +39,6 @@ pub async fn reset_settings(
         fresh
     };
     state.save_settings_to_disk();
-    crate::boot_appearance::retire();
     logger::debug(&app, &state, "SETTINGS", "reset_settings: all settings restored to defaults");
     Ok(fresh)
 }
@@ -119,10 +116,6 @@ pub async fn save_settings(
     );
     {
         let mut current = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-        // Keep settings.json at the defaults for anything the user has not
-        // chosen (the first-launch pick is only an overlay), and record a
-        // manual accent/animation choice.
-        crate::boot_appearance::on_save(&mut settings, &current);
         *current = settings;
     }
     state.save_settings_to_disk();

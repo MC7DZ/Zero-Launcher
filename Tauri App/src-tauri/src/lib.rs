@@ -347,11 +347,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| diagnostics::trace_window_event(window, event))
         .setup(|app| {
-            // The very first thing the launcher does, before anything else:
-            // on the first launch ever, pick the accent colour and the
-            // background animation type and save them, so the splash screen
-            // and the app itself both open with that look. (No-op on later
-            // launches - it just reports what is already saved.)
+            // Very first thing: resolve the accent colour the startup/setup
+            // windows use (saved value, or the default on a fresh install).
             let _ = boot_appearance::get();
 
             // Next: make sure the launcher is
