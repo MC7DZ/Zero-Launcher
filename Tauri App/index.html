@@ -39,10 +39,28 @@
       background-position:center center;
     }
 
+    /* Matches the "Build Plate" background: lit blocks, floor glow, pixel trails. */
+    #startup-splash-screen{--sl-accent:#B7B7B7}
+    .sl-floor{
+      position:absolute;left:-10%;right:-10%;bottom:0;height:60%;pointer-events:none;
+      background:radial-gradient(ellipse 50% 100% at 50% 100%, color-mix(in srgb, var(--sl-accent) 22%, transparent), transparent);
+      animation:sl-breath 4s ease-in-out infinite alternate;
+    }
+    .sl-blocks i{
+      position:absolute;width:31px;height:31px;opacity:0;pointer-events:none;
+      left:calc(50% + var(--x) * 32px - 15px);top:calc(50% + var(--y) * 32px - 15px);
+      background:color-mix(in srgb, var(--sl-accent) 14%, transparent);
+      box-shadow:0 0 0 1px color-mix(in srgb, var(--sl-accent) 45%, transparent);
+      animation:sl-block 4.8s ease-in-out var(--d) infinite;
+    }
+    @keyframes sl-breath{from{opacity:.7}to{opacity:1}}
+    @keyframes sl-block{0%,55%,100%{opacity:0}27%{opacity:1}}
+
     .sl-wrap{display:flex;flex-direction:column;align-items:center;position:relative;z-index:2}
 
     .sl-stage{width:128px;height:128px;position:relative}
     .sl-logo{
+      position:relative;z-index:1;
       width:128px;height:128px;display:block;image-rendering:pixelated;
       animation:sl-bob 2.6s cubic-bezier(.45,0,.55,1) infinite alternate;
       will-change:transform;backface-visibility:hidden;
@@ -52,7 +70,7 @@
     .sl-ground{position:relative;width:260px;height:34px;margin-top:0}
     .sl-pool{
       position:absolute;inset:0;
-      background:radial-gradient(ellipse 50% 50% at 50% 50%, rgba(120,150,255,.20) 0%, rgba(150,170,255,.08) 50%, rgba(150,170,255,0) 100%);
+      background:radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in srgb, var(--sl-accent) 24%, transparent) 0%, color-mix(in srgb, var(--sl-accent) 9%, transparent) 50%, transparent 100%);
     }
     .sl-shadow{
       position:absolute;left:50%;top:50%;width:132px;height:20px;margin:-10px 0 0 -66px;
@@ -83,7 +101,7 @@
     }
     .sl-fill-clip{
       position:absolute;inset:0;border-radius:4px;
-      background:#e4e3dd;
+      background:var(--sl-accent);
       transform:scaleX(0);transform-origin:left center;
       will-change:transform;
     }
@@ -92,7 +110,7 @@
       font-size:12px;color:#7d8087;letter-spacing:.01em;font-variant-numeric:tabular-nums;
     }
     #splash-status-text{min-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
-    #splash-percent{color:#b9b8b1}
+    #splash-percent{color:color-mix(in srgb, var(--sl-accent) 55%, #b9b8b1)}
 
     .sl-version{
       position:absolute;bottom:17px;left:20px;z-index:3;font-size:12px;color:#5b5e66;
@@ -112,7 +130,7 @@
       color:#5b5e66;font-size:12px;font-family:inherit;
       cursor:pointer;outline:none;-webkit-app-region:no-drag;
     }
-    .sl-skip-btn:hover{color:#ecebe6}
+    .sl-skip-btn:hover{color:color-mix(in srgb, var(--sl-accent) 60%, #ecebe6)}
     .sl-skip-btn:focus-visible{color:#ecebe6;outline:1px solid #5b5e66;outline-offset:2px}
 
     @keyframes sl-in{from{opacity:0}to{opacity:1}}
@@ -126,22 +144,127 @@
     }
     .sl-particles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:1}
     .sl-particles span{
-      position:absolute;width:2px;height:2px;background:#8fa8ff;opacity:0;
+      position:absolute;width:2px;height:2px;opacity:0;
+      --c:color-mix(in srgb, var(--sl-accent) 55%, #fff);background:var(--c);
+      box-shadow:0 5px 0 color-mix(in srgb, var(--c) 35%, transparent),0 10px 0 color-mix(in srgb, var(--c) 16%, transparent);
       will-change:transform,opacity;
       animation:sl-float var(--p-dur,7s) linear var(--p-del,0s) infinite;
     }
     .sl-particles span:nth-child(1){left:14%;top:78%;width:3px;height:3px;--p-dur:7.5s;--p-del:-1.2s;--p-dx:8px;--p-op:.35}
     .sl-particles span:nth-child(2){left:24%;top:64%;--p-dur:6.2s;--p-del:-3.8s;--p-dx:-6px;--p-op:.5}
     .sl-particles span:nth-child(3){left:35%;top:82%;--p-dur:8.4s;--p-del:-2.1s;--p-dx:10px;--p-op:.3}
-    .sl-particles span:nth-child(4){left:46%;top:72%;width:3px;height:3px;background:#e4e3dd;--p-dur:6.8s;--p-del:-4.5s;--p-dx:-8px;--p-op:.28}
+    .sl-particles span:nth-child(4){left:46%;top:72%;width:3px;height:3px;--p-dur:6.8s;--p-del:-4.5s;--p-dx:-8px;--p-op:.28}
     .sl-particles span:nth-child(5){left:57%;top:80%;--p-dur:7.2s;--p-del:-0.6s;--p-dx:6px;--p-op:.45}
     .sl-particles span:nth-child(6){left:66%;top:68%;width:3px;height:3px;--p-dur:9s;--p-del:-5.2s;--p-dx:-10px;--p-op:.32}
     .sl-particles span:nth-child(7){left:76%;top:76%;--p-dur:6.5s;--p-del:-2.9s;--p-dx:7px;--p-op:.48}
-    .sl-particles span:nth-child(8){left:86%;top:62%;background:#e4e3dd;--p-dur:7.8s;--p-del:-1.7s;--p-dx:-6px;--p-op:.26}
+    .sl-particles span:nth-child(8){left:86%;top:62%;--p-dur:7.8s;--p-del:-1.7s;--p-dx:-6px;--p-op:.26}
     .sl-particles span:nth-child(9){left:20%;top:42%;--p-dur:8.8s;--p-del:-6.1s;--p-dx:5px;--p-op:.25}
     .sl-particles span:nth-child(10){left:79%;top:46%;--p-dur:7.4s;--p-del:-3.3s;--p-dx:-7px;--p-op:.3}
+
+    /* ══ One splash per background animation ══════════════════════════
+       The Rust side picks (first launch) / reports (every launch) the
+       accent + animation; the boot script below sets `data-anim` and
+       `--sl-accent`. Every variant is built from the accent colour, so
+       changing the accent re-themes all of them. Transform + opacity only. */
+    .sl-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;display:none;animation:sl-in .5s ease-out}
+    .sl-stage .sl-halo,.sl-stage .sl-orbit{position:absolute;pointer-events:none;display:none}
+    #startup-splash-screen[data-anim="Build Plate"] .sl-L-plate,
+    #startup-splash-screen[data-anim="Starfield"] .sl-L-stars,
+    #startup-splash-screen[data-anim="Waves"] .sl-L-waves,
+    #startup-splash-screen[data-anim="Particles"] .sl-L-dots,
+    #startup-splash-screen[data-anim="Fireflies"] .sl-L-flies{display:block}
+    #startup-splash-screen:not([data-anim="Build Plate"]) .sl-ground{visibility:hidden}
+
+    /* Backgrounds: a near-black base lightly tinted with the accent. */
+    #startup-splash-screen[data-anim="Build Plate"]{background:color-mix(in srgb, var(--sl-accent) 3%, #0f1013)}
+    #startup-splash-screen[data-anim="Starfield"]{background:color-mix(in srgb, var(--sl-accent) 5%, #05060b)}
+    #startup-splash-screen[data-anim="Waves"]{background:color-mix(in srgb, var(--sl-accent) 6%, #070a10)}
+    #startup-splash-screen[data-anim="Particles"]{background:color-mix(in srgb, var(--sl-accent) 4%, #0c0d12)}
+    #startup-splash-screen[data-anim="Fireflies"]{background:color-mix(in srgb, var(--sl-accent) 4%, #060807)}
+    #startup-splash-screen[data-anim="Nothing"]{background:color-mix(in srgb, var(--sl-accent) 3%, #101114)}
+
+    /* Shared halo behind the logo (Starfield, Fireflies, Nothing). */
+    #startup-splash-screen[data-anim="Starfield"] .sl-halo,
+    #startup-splash-screen[data-anim="Fireflies"] .sl-halo,
+    #startup-splash-screen[data-anim="Nothing"] .sl-halo{
+      display:block;inset:-70px;border-radius:50%;
+      background:radial-gradient(circle, color-mix(in srgb, var(--sl-accent) 30%, transparent) 0%, color-mix(in srgb, var(--sl-accent) 10%, transparent) 42%, transparent 70%);
+      animation:sl-breath 3.4s ease-in-out infinite alternate;
+    }
+    #startup-splash-screen[data-anim="Nothing"] .sl-halo{animation:none;opacity:.55}
+    #startup-splash-screen[data-anim="Fireflies"] .sl-halo{animation:sl-flicker 2.6s ease-in-out infinite}
+
+    /* ── Starfield: twinkling star layers, drifting nebula, shooting stars, orbiting rings ── */
+    .sl-nebula{position:absolute;inset:0;
+      background:
+        radial-gradient(ellipse 50% 42% at 24% 30%, color-mix(in srgb, var(--sl-accent) 16%, transparent), transparent 70%),
+        radial-gradient(ellipse 46% 40% at 80% 72%, color-mix(in srgb, var(--sl-accent) 11%, transparent), transparent 70%);
+      animation:sl-breath 7s ease-in-out infinite alternate}
+    .sl-star-l{position:absolute;left:0;top:0;border-radius:50%;background:transparent;will-change:opacity;animation:sl-twinkle 3.4s ease-in-out infinite alternate}
+    .sl-star-far{width:1px;height:1px}
+    .sl-star-mid{width:2px;height:2px;animation-duration:4.6s;animation-delay:-1.4s}
+    .sl-star-near{width:3px;height:3px;animation-duration:5.8s;animation-delay:-2.9s}
+    .sl-shoot{position:absolute;left:var(--x);top:var(--y);width:130px;height:2px;border-radius:2px;opacity:0;
+      background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--sl-accent) 55%, #fff));
+      transform:rotate(24deg);animation:sl-shoot 7.5s linear var(--d) infinite;will-change:transform,opacity}
+    #startup-splash-screen[data-anim="Starfield"] .sl-orbit{display:block;border-radius:50%;
+      inset:-30px;border:1px solid color-mix(in srgb, var(--sl-accent) 38%, transparent);animation:sl-spin 18s linear infinite}
+    #startup-splash-screen[data-anim="Starfield"] .sl-orbit::after{content:"";position:absolute;top:-3px;left:50%;
+      width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--sl-accent)}
+    #startup-splash-screen[data-anim="Starfield"] .sl-orbit-2{inset:-52px;border-style:dashed;
+      border-color:color-mix(in srgb, var(--sl-accent) 22%, transparent);animation-duration:30s;animation-direction:reverse}
+    #startup-splash-screen[data-anim="Starfield"] .sl-orbit-2::after{display:none}
+    #startup-splash-screen[data-anim="Starfield"] .sl-logo{animation:sl-drift 5.2s cubic-bezier(.45,0,.55,1) infinite alternate}
+
+    /* ── Waves: three accent-coloured wave bands scrolling at different speeds ── */
+    .sl-wave-sky{position:absolute;inset:0;
+      background:linear-gradient(to top, color-mix(in srgb, var(--sl-accent) 20%, transparent), transparent 55%)}
+    .sl-wave{position:absolute;left:0;bottom:0;width:200%;height:var(--h);fill:var(--sl-accent);opacity:var(--o);
+      animation:sl-wave var(--t) linear infinite;will-change:transform}
+    .sl-wave.w1{--h:34%;--o:.16;--t:19s}
+    .sl-wave.w2{--h:26%;--o:.26;--t:13s;animation-direction:reverse}
+    .sl-wave.w3{--h:18%;--o:.42;--t:9s}
+    #startup-splash-screen[data-anim="Waves"] .sl-tip,#startup-splash-screen[data-anim="Waves"] .sl-skip-btn,#startup-splash-screen[data-anim="Waves"] .sl-version{color:#f2f8fa;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+    #startup-splash-screen[data-anim="Waves"] .sl-logo{animation:sl-rock 3.4s cubic-bezier(.45,0,.55,1) infinite alternate}
+
+    /* ── Particles: the real background - the same canvas animation (40 glowing
+       particles that sway upward, fade, and link up with faint lines) on the
+       same dark gradient with the accent glow in the top-left. ── */
+    #startup-splash-screen[data-anim="Particles"]{
+      background:
+        radial-gradient(circle 54vmax at 18% -5%, color-mix(in srgb, var(--sl-accent) 18%, transparent), transparent),
+        linear-gradient(to bottom, #121212, #0b0b0b)}
+    .sl-L-dots canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+    #startup-splash-screen[data-anim="Particles"] .sl-logo{animation:sl-bob 3s cubic-bezier(.45,0,.55,1) infinite alternate}
+
+    /* ── Fireflies: dark vignette, ground fog, glowing flies wandering and blinking ── */
+    .sl-vig{position:absolute;inset:0;background:radial-gradient(ellipse at center, transparent 38%, rgba(0,0,0,.6) 100%)}
+    .sl-fog{position:absolute;left:-10%;right:-10%;bottom:0;height:42%;
+      background:radial-gradient(ellipse 55% 100% at 50% 100%, color-mix(in srgb, var(--sl-accent) 16%, transparent), transparent);
+      animation:sl-breath 5s ease-in-out infinite alternate}
+    .sl-fly{position:absolute;left:var(--x);top:var(--y);width:var(--s);height:var(--s);margin:calc(var(--s) / -2) 0 0 calc(var(--s) / -2);
+      border-radius:50%;opacity:.2;will-change:transform,opacity;
+      background:radial-gradient(circle, #fff 0 8%, color-mix(in srgb, var(--sl-accent) 80%, #fff) 16%, color-mix(in srgb, var(--sl-accent) 32%, transparent) 38%, transparent 68%);
+      animation:sl-wander var(--t) ease-in-out var(--d) infinite, sl-blink var(--b) ease-in-out var(--d) infinite}
+    #startup-splash-screen[data-anim="Fireflies"] .sl-logo{animation:sl-bob 4.6s cubic-bezier(.45,0,.55,1) infinite alternate}
+
+    /* ── Nothing: calm and still - flat background, soft accent halo, no motion ── */
+    #startup-splash-screen[data-anim="Nothing"] .sl-logo{animation:none}
+
+    @keyframes sl-twinkle{from{opacity:.4}to{opacity:1}}
+    @keyframes sl-shoot{0%{opacity:0;transform:rotate(24deg) translate3d(0,0,0)}2%{opacity:1}10%{opacity:0;transform:rotate(24deg) translate3d(300px,0,0)}100%{opacity:0;transform:rotate(24deg) translate3d(300px,0,0)}}
+    @keyframes sl-spin{to{transform:rotate(360deg)}}
+    @keyframes sl-drift{from{transform:translate3d(0,3px,0) rotate(-1.5deg)}to{transform:translate3d(0,-7px,0) rotate(1.5deg)}}
+    @keyframes sl-wave{from{transform:translate3d(0,0,0)}to{transform:translate3d(-50%,0,0)}}
+    @keyframes sl-rock{from{transform:translate3d(0,5px,0) rotate(-3.5deg)}to{transform:translate3d(0,-8px,0) rotate(3.5deg)}}
+    @keyframes sl-wander{0%,100%{transform:translate3d(0,0,0)}25%{transform:translate3d(var(--ax),var(--ay),0)}50%{transform:translate3d(var(--bx),var(--by),0)}75%{transform:translate3d(var(--cx),var(--cy),0)}}
+    @keyframes sl-blink{0%,100%{opacity:.12}50%{opacity:1}}
+    @keyframes sl-flicker{0%,100%{opacity:.55}45%{opacity:1}60%{opacity:.7}}
+
     @media (prefers-reduced-motion:reduce){
-      .sl-wrap,.sl-tip,.sl-footer,.sl-logo,.sl-shadow,.sl-particles span{animation:none}
+      .sl-wrap,.sl-tip,.sl-footer,.sl-logo,.sl-shadow,.sl-particles span,.sl-floor,.sl-blocks i,
+      .sl-layer,.sl-nebula,.sl-star-l,.sl-shoot,.sl-wave,.sl-fly,.sl-fog,.sl-stage *{animation:none!important}
+      .sl-fly{opacity:.7}
       .sl-tip{transition:none}
     }
   </style>
@@ -158,10 +281,20 @@
   <!-- ═══ Startup Splash (renders instantly — styles are inline above) ═══ -->
   <div id="startup-splash-screen" data-tauri-drag-region>
     <div class="sl-drag" data-tauri-drag-region></div>
-    <div class="sl-grid" aria-hidden="true" data-tauri-drag-region></div>
-    <div class="sl-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <!-- One layer per background animation; only the one matching data-anim is shown. -->
+    <div class="sl-layer sl-L-plate" aria-hidden="true">
+      <div class="sl-grid" aria-hidden="true" data-tauri-drag-region></div>
+      <div class="sl-floor" aria-hidden="true"></div>
+      <div class="sl-blocks" aria-hidden="true"><i style="--x:-11;--y:-5;--d:0s"></i><i style="--x:8;--y:-6;--d:1.4s"></i><i style="--x:-7;--y:2;--d:2.6s"></i><i style="--x:10;--y:1;--d:0.7s"></i><i style="--x:-12;--y:5;--d:3.5s"></i><i style="--x:6;--y:5;--d:2s"></i><i style="--x:-4;--y:-7;--d:4.1s"></i><i style="--x:12;--y:-2;--d:3s"></i></div>
+      <div class="sl-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="sl-layer sl-L-stars" aria-hidden="true"><div class="sl-nebula"></div><div class="sl-star-l sl-star-far"></div><div class="sl-star-l sl-star-mid"></div><div class="sl-star-l sl-star-near"></div><i class="sl-shoot" style="--x:8%;--y:14%;--d:1s"></i><i class="sl-shoot" style="--x:52%;--y:8%;--d:4.2s"></i><i class="sl-shoot" style="--x:28%;--y:36%;--d:6.4s"></i></div>
+    <div class="sl-layer sl-L-waves" aria-hidden="true"><div class="sl-wave-sky"></div><svg class="sl-wave w1" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 60C100 20 200 20 300 60S500 100 600 60S800 20 900 60S1100 100 1200 60V120H0Z"/></svg><svg class="sl-wave w2" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 60C100 20 200 20 300 60S500 100 600 60S800 20 900 60S1100 100 1200 60V120H0Z"/></svg><svg class="sl-wave w3" viewBox="0 0 1200 120" preserveAspectRatio="none"><path d="M0 60C100 20 200 20 300 60S500 100 600 60S800 20 900 60S1100 100 1200 60V120H0Z"/></svg></div>
+    <div class="sl-layer sl-L-dots" aria-hidden="true"></div>
+    <div class="sl-layer sl-L-flies" aria-hidden="true"><div class="sl-vig"></div><div class="sl-fog"></div></div>
     <div class="sl-wrap" data-tauri-drag-region>
       <div class="sl-stage" data-tauri-drag-region>
+        <div class="sl-halo" aria-hidden="true"></div><div class="sl-orbit" aria-hidden="true"></div><div class="sl-orbit sl-orbit-2" aria-hidden="true"></div>
         <img class="sl-logo" src="/src/assets/logo.png" alt="" data-tauri-drag-region />
       </div>
       <div class="sl-ground" aria-hidden="true"><div class="sl-pool"></div><div class="sl-shadow"></div></div>
@@ -183,6 +316,98 @@
 
   <script>
     (function(){
+      var S=document.getElementById('startup-splash-screen');
+      var KNOWN={'Starfield':1,'Waves':1,'Particles':1,'Fireflies':1,'Build Plate':1,'Nothing':1};
+      // Particles splash = the real "Particles" background (same algorithm as
+      // BG.createParticles / the Particles branch of BG.loop in app.js).
+      var pc=null,pctx=null,parts=[],praf=0,pRGB=[183,183,183];
+      function hexRGB(h){h=(h||'#B7B7B7').replace('#','').trim();if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+        return [parseInt(h.substring(0,2),16)||0,parseInt(h.substring(2,4),16)||0,parseInt(h.substring(4,6),16)||0];}
+      function pInit(){
+        var W=window.innerWidth,H=window.innerHeight;pc.width=W;pc.height=H;parts=[];
+        for(var i=0;i<40;i++)parts.push({x:Math.random()*W,y:Math.random()*H,baseX:Math.random()*W,size:1.2+Math.random()*3.8,
+          alpha:Math.random()*0.5,alphaDir:(Math.random()*0.008+0.002)*(Math.random()>0.5?1:-1),vy:0.12+Math.random()*0.35,
+          driftX:(Math.random()-0.5)*0.25,swayPhase:Math.random()*Math.PI*2,swaySpeed:0.008+Math.random()*0.018,swayAmp:10+Math.random()*22});
+      }
+      function pFrame(){
+        var W=pc.width,H=pc.height,ctx=pctx,r=pRGB[0],g=pRGB[1],b=pRGB[2],i,j;
+        ctx.clearRect(0,0,W,H);ctx.save();ctx.globalCompositeOperation='lighter';
+        parts.forEach(function(p){
+          p.y-=p.vy;p.swayPhase+=p.swaySpeed;p.baseX+=p.driftX*0.1;p.x=p.baseX+Math.sin(p.swayPhase)*p.swayAmp;
+          p.alpha+=p.alphaDir;if(p.alpha>0.7)p.alphaDir=-Math.abs(p.alphaDir);
+          if(p.y<-10||p.alpha<0){p.baseX=p.x=Math.random()*W;p.y=H+10;p.alpha=0.05;p.alphaDir=Math.abs(p.alphaDir);}
+        });
+        for(i=0;i<parts.length;i++){var a=parts[i];if(a.alpha<0.05)continue;
+          for(j=i+1;j<parts.length;j++){var q=parts[j];if(q.alpha<0.05)continue;
+            var dx=a.x-q.x,dy=a.y-q.y,dist=Math.sqrt(dx*dx+dy*dy);
+            if(dist<110){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(q.x,q.y);
+              ctx.strokeStyle='rgba('+r+','+g+','+b+','+Math.min(1,(1-dist/110)*Math.min(a.alpha,q.alpha)*0.35)+')';
+              ctx.lineWidth=0.6;ctx.stroke();}}}
+        parts.forEach(function(p){
+          var al=Math.max(0,p.alpha),gr=p.size*5,grd=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,gr);
+          grd.addColorStop(0,'rgba('+r+','+g+','+b+','+Math.min(1,al*0.5)+')');grd.addColorStop(1,'rgba('+r+','+g+','+b+',0)');
+          ctx.fillStyle=grd;ctx.fillRect(p.x-gr,p.y-gr,gr*2,gr*2);
+          ctx.beginPath();ctx.arc(p.x,p.y,p.size*0.6,0,Math.PI*2);ctx.fillStyle='rgba(255,255,255,'+Math.min(1,al*0.8)+')';ctx.fill();
+        });
+        ctx.restore();
+      }
+      function pLoop(){
+        if(!document.getElementById('startup-splash-screen')||S.getAttribute('data-anim')!=='Particles'){praf=0;return;}
+        pFrame();praf=requestAnimationFrame(pLoop);
+      }
+      function pSync(){
+        if(!S||S.getAttribute('data-anim')!=='Particles')return;
+        var host=S.querySelector('.sl-L-dots');if(!host)return;
+        if(!pc){pc=document.createElement('canvas');pctx=pc.getContext('2d');host.appendChild(pc);pInit();
+          window.addEventListener('resize',function(){if(pc)pInit();});}
+        if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches){pFrame();return;}
+        if(!praf)praf=requestAnimationFrame(pLoop);
+      }
+      // Applies the look (animation variant + accent). Called here at first
+      // paint, again with the real settings from app.js, and from the Rust
+      // boot pick below.
+      window.__zlSplashLook=function(anim,accent){
+        if(!S||!document.getElementById('startup-splash-screen'))return;
+        if(accent){S.style.setProperty('--sl-accent',accent);try{localStorage.setItem('zl-accent',accent);}catch(e){}}
+        if(anim){
+          if(anim==='Starfield Drift')anim='Starfield';
+          if(!KNOWN[anim])anim='Build Plate';
+          S.setAttribute('data-anim',anim);
+          try{localStorage.setItem('zl-anim',anim);}catch(e){}
+        }
+        pRGB=hexRGB(S.style.getPropertyValue('--sl-accent'));
+        pSync();
+      };
+      // 1) Cache from the last run, so a normal launch's first frame already matches.
+      try{window.__zlSplashLook(localStorage.getItem('zl-anim'),localStorage.getItem('zl-accent'));}catch(e){}
+      // 2) The Rust side is the source of truth: on the very first launch it has just
+      //    picked the accent + animation, on later launches it reports the saved ones.
+      try{
+        var T=window.__TAURI__;
+        if(T&&T.core&&T.core.invoke){
+          T.core.invoke('get_boot_appearance').then(function(r){
+            if(r)window.__zlSplashLook(r.animation,r.accent);
+          }).catch(function(){if(S&&!S.getAttribute('data-anim'))window.__zlSplashLook('Build Plate');});
+        }else if(S&&!S.getAttribute('data-anim')){window.__zlSplashLook('Build Plate');}
+      }catch(e){}
+
+      // Per-animation decoration, generated once (seeded so it looks the same every launch).
+      function rng(seed){return function(){seed=(seed*16807)%2147483647;return seed/2147483647;};}
+      function el(cls){return S&&S.querySelector(cls);}
+      S&&S.style.setProperty('--sl-star','color-mix(in srgb, var(--sl-accent) 28%, #fff)');
+      function stars(node,n,seed,colorVar){
+        if(!node)return;var r=rng(seed),o=[];
+        for(var i=0;i<n;i++)o.push((r()*100).toFixed(1)+'vw '+(r()*100).toFixed(1)+'vh 0 0 color-mix(in srgb, var('+colorVar+') '+Math.round(35+r()*60)+'%, transparent)');
+        node.style.boxShadow=o.join(',');
+      }
+      stars(el('.sl-star-far'),90,7,'--sl-star');
+      stars(el('.sl-star-mid'),34,31,'--sl-star');
+      stars(el('.sl-star-near'),12,53,'--sl-accent');
+      var flies=el('.sl-L-flies');
+      if(flies){var r2=rng(97);var j=function(){return Math.round((r2()-.5)*150)+'px';};
+        for(var k=0;k<16;k++){var f=document.createElement('i');f.className='sl-fly';var tt=9+r2()*8;
+          f.style.cssText='--x:'+(6+r2()*88).toFixed(1)+'%;--y:'+(12+r2()*76).toFixed(1)+'%;--s:'+(22+r2()*22).toFixed(0)+'px;--t:'+tt.toFixed(1)+'s;--b:'+(1.8+r2()*2.8).toFixed(1)+'s;--d:-'+(r2()*tt).toFixed(1)+'s;--ax:'+j()+';--ay:'+j()+';--bx:'+j()+';--by:'+j()+';--cx:'+j()+';--cy:'+j();
+          flies.appendChild(f);}}
       var tips=[
         'Browse mods from Modrinth and CurseForge in the Discover tab.',
         'Downloads can be paused and resumed from the downloads panel.',
@@ -3046,7 +3271,7 @@
 
                 <div class="appearance-sublabel">Background Animation</div>
                 <div class="form-group">
-                  <input type="hidden" id="setting-bg-anim-style" value="Starfield" />
+                  <input type="hidden" id="setting-bg-anim-style" value="Build Plate" />
                   <div id="bg-anim-grid" class="tab-anim-grid bg-anim-grid"></div>
                   <p class="settings-hint">Animated canvas effect rendered behind the launcher. Previews play live.</p>
                 </div>

@@ -8,8 +8,42 @@ use crate::state::AppState;
 pub async fn get_settings(
     state: State<'_, AppState>,
 ) -> Result<LauncherSettings, String> {
-    let settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let mut settings = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // First-launch accent/animation pick, until the user chooses their own.
+    crate::boot_appearance::overlay(&mut settings);
     Ok(settings)
+}
+
+/// Reset every setting to its real default (`LauncherSettings::default()`).
+/// Kept: the game directory (it is where the user's instances live, not a UI
+/// preference), the "setup finished" flags, Java paths the user added and
+/// API keys / client ids / webhook they typed in.
+#[tauri::command]
+pub async fn reset_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LauncherSettings, String> {
+    let fresh = {
+        let mut cur = state.settings.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = LauncherSettings::default();
+        fresh.game_directory = cur.game_directory.clone();
+        fresh.custom_java_paths = cur.custom_java_paths.clone();
+        fresh.finished_setup_upper = cur.finished_setup_upper;
+        fresh.setup_finished = cur.setup_finished;
+        fresh.microsoft_client_id = cur.microsoft_client_id.clone();
+        fresh.crash_webhook_url = cur.crash_webhook_url.clone();
+        fresh.modrinth_api_token = cur.modrinth_api_token.clone();
+        fresh.curseforge_api_key = cur.curseforge_api_key.clone();
+        fresh.elyby_client_id = cur.elyby_client_id.clone();
+        fresh.elyby_client_secret = cur.elyby_client_secret.clone();
+        fresh.azure_client_id = cur.azure_client_id.clone();
+        *cur = fresh.clone();
+        fresh
+    };
+    state.save_settings_to_disk();
+    crate::boot_appearance::retire();
+    logger::debug(&app, &state, "SETTINGS", "reset_settings: all settings restored to defaults");
+    Ok(fresh)
 }
 
 /// Save launcher settings.
@@ -85,6 +119,10 @@ pub async fn save_settings(
     );
     {
         let mut current = state.settings.lock().unwrap_or_else(|e| e.into_inner());
+        // Keep settings.json at the defaults for anything the user has not
+        // chosen (the first-launch pick is only an overlay), and record a
+        // manual accent/animation choice.
+        crate::boot_appearance::on_save(&mut settings, &current);
         *current = settings;
     }
     state.save_settings_to_disk();

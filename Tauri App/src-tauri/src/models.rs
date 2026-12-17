@@ -615,7 +615,7 @@ fn default_text_color() -> String { "#e2e2ea".to_string() }
 fn default_log_bg_color() -> String { "#060608".to_string() }
 fn default_font_family() -> String { "Noto Sans".to_string() }
 fn default_background_style() -> String { "Default".to_string() }
-fn default_bg_anim_style() -> String { "Starfield".to_string() }
+fn default_bg_anim_style() -> String { "Build Plate".to_string() }
 fn default_tab_animation() -> String { "swipe".to_string() }
 fn default_speed() -> f64 { 1.0 }
 fn default_fps() -> u32 { 60 }

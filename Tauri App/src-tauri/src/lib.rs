@@ -1,3 +1,4 @@
+mod boot_appearance;
 mod commands;
 mod config;
 mod crashlog;
@@ -346,7 +347,14 @@ pub fn run() {
         })
         .on_window_event(|window, event| diagnostics::trace_window_event(window, event))
         .setup(|app| {
-            // Very first thing on every launch: make sure the launcher is
+            // The very first thing the launcher does, before anything else:
+            // on the first launch ever, pick the accent colour and the
+            // background animation type and save them, so the splash screen
+            // and the app itself both open with that look. (No-op on later
+            // launches - it just reports what is already saved.)
+            let _ = boot_appearance::get();
+
+            // Next: make sure the launcher is
             // installed in its permanent home with a proper shortcut
             // before anything else (tray, main window, state) is set up.
             first_run_setup::run_first_time_setup(&app.handle().clone());
@@ -517,6 +525,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(traced_handler(tauri::generate_handler![
+            boot_appearance::get_boot_appearance,
             diagnostics::frontend_log_batch,
             watchdog::watchdog_heartbeat,
             crashreport::send_test_crash_report,
@@ -665,6 +674,7 @@ pub fn run() {
             commands::settings::get_settings,
             commands::settings::get_recommended_ram,
             commands::settings::save_settings,
+            commands::settings::reset_settings,
             commands::settings::read_background_image,
             commands::settings::update_discord_presence,
             commands::settings::get_default_minecraft_dir,
@@ -683,6 +693,7 @@ pub fn run() {
             commands::logs::resolve_background_path,
             commands::logs::ensure_creator_background,
             commands::open_devtools,
+            commands::reload_launcher,
             commands::window_minimize,
             commands::window_toggle_maximize,
             commands::window_close,

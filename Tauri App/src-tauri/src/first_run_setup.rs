@@ -110,9 +110,9 @@ const SETUP_HTML: &str = r#"<!DOCTYPE html>
   .box{padding:2rem}
   .mark{width:48px;height:48px;margin:0 auto 1.1rem;position:relative}
   .ring{position:absolute;inset:0;border-radius:50%;
-    border:3px solid #2a2d35;border-top-color:#6cc0ff;
+    border:3px solid #2a2d35;border-top-color:__ACCENT__;
     animation:spin 1s linear infinite}
-  .core{position:absolute;inset:14px;border-radius:50%;background:#6cc0ff;
+  .core{position:absolute;inset:14px;border-radius:50%;background:__ACCENT__;
     animation:pulse 1.6s ease-in-out infinite}
   h1{font-size:1.05rem;margin:0 0 .5rem;font-weight:600}
   p{color:#9aa0aa;font-size:.8rem;margin:0 0 .9rem}
@@ -228,7 +228,9 @@ pub fn run_first_time_setup(app: &AppHandle) {
 
     let setup_html_path = std::env::temp_dir().join("zerolauncher_setup.html");
     let mut window_shown = false;
-    if fs::write(&setup_html_path, SETUP_HTML).is_ok() {
+    // Themed with the accent picked at the very start of launch.
+    let setup_html = SETUP_HTML.replace("__ACCENT__", &crate::boot_appearance::get().accent);
+    if fs::write(&setup_html_path, setup_html).is_ok() {
         if let Ok(url) = url::Url::from_file_path(&setup_html_path) {
             if WebviewWindowBuilder::new(app, "setup", WebviewUrl::External(url))
                 .title("Zero Launcher Setup")

@@ -268,6 +268,27 @@ pub fn open_devtools(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Reloads the launcher window (native webview reload, same call the UI
+/// watchdog uses - more reliable on WebKitGTK than `location.reload()`).
+/// Running games are not affected.
+#[tauri::command]
+pub fn reload_launcher(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "main window not found".to_string())?;
+    if let Some(st) = app.try_state::<AppState>() {
+        crate::logger::debug(&app, &st, "WINDOW", "reload_launcher requested");
+    }
+    match window.reload() {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let url = window.url().map_err(|e2| format!("reload failed: {e}; url: {e2}"))?;
+            window.navigate(url).map_err(|e2| format!("reload failed: {e}; navigate: {e2}"))
+        }
+    }
+}
+
 #[tauri::command]
 pub fn get_launcher_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()

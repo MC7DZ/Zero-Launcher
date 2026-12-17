@@ -543,6 +543,8 @@ const api = {
   syncPresets: () => invoke('sync_presets'),
   getSettings: () => invoke('get_settings'),
   updateSettings: (settings) => invoke('save_settings', { settings }),
+  resetSettings: () => invoke('reset_settings'),
+  reloadLauncher: () => invoke('reload_launcher'),
   readBackgroundImage: (path) => invoke('read_background_image', { path }),
   openLauncherFolder: () => invoke('open_launcher_folder'),
   getStorageUsage: () => invoke('get_storage_usage'),
@@ -1129,10 +1131,11 @@ function renderTabAnimPicker() {
 }
 // ── Background animation picker (live mini previews, pure CSS) ──
 const BG_ANIM_OPTIONS = [
-  { id: 'Starfield', name: 'Starfield', desc: 'Default', },
+  { id: 'Starfield', name: 'Starfield', desc: 'Night sky' },
   { id: 'Waves',     name: 'Waves',     desc: 'Flowing waves' },
   { id: 'Particles', name: 'Particles', desc: 'Floating dots' },
   { id: 'Fireflies', name: 'Fireflies', desc: 'Glowing wander' },
+  { id: 'Build Plate', name: 'Build Plate', desc: 'Default' },
   { id: 'Nothing',   name: 'None',      desc: 'No animation' },
 ];
 function _bgaStars(count, size, seed) {
@@ -1156,6 +1159,12 @@ function bgAnimPreviewHtml(id) {
   } else if (id === 'Fireflies') {
     const pts = [[12, 62], [28, 30], [44, 70], [58, 40], [72, 66], [86, 34], [38, 52]];
     layers = pts.map((p, i) => `<i class="bga-fly" style="--x:${p[0]}%;--y:${p[1]}%;--d:${(i * 0.45).toFixed(2)}s;--t:${(3 + (i % 3) * 0.8).toFixed(1)}s"></i>`).join('');
+  } else if (id === 'Build Plate') {
+    const px = [10, 22, 34, 47, 59, 71, 83, 92];
+    const cells = [[24, 16], [120, 48], [72, 64]];
+    layers = '<div class="bga-grid"></div>'
+      + cells.map((c, i) => `<i class="bga-cell" style="left:${c[0]}px;top:${c[1]}px;--d:${(i * 1.1).toFixed(1)}s"></i>`).join('')
+      + px.map((x, i) => `<i class="bga-px" style="--x:${x}%;--d:${(-i * 0.55).toFixed(2)}s;--t:${(2.8 + (i % 3) * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('');
   } else {
     layers = `<span class="bga-none-label">No animation</span>`;
   }
@@ -1168,7 +1177,7 @@ function renderBgAnimPicker() {
   const input = document.getElementById('setting-bg-anim-style');
   if (!grid || !input) return;
   const valid = BG_ANIM_OPTIONS.map(o => o.id);
-  const current = valid.includes(input.value) ? input.value : 'Starfield';
+  const current = valid.includes(input.value) ? input.value : 'Build Plate';
   grid.innerHTML = '';
   BG_ANIM_OPTIONS.forEach(opt => {
     const btn = document.createElement('button');
@@ -15600,7 +15609,7 @@ function populateSettingsUI() {
   // Background & Animation
   document.getElementById('setting-bg-style').value = settings.background_style || 'Default';
   renderBgStylePicker();
-  document.getElementById('setting-bg-anim-style').value = settings.background_animation_style || 'Starfield';
+  document.getElementById('setting-bg-anim-style').value = settings.background_animation_style || 'Build Plate';
   renderBgAnimPicker();
   document.getElementById('setting-bg-anim-speed').value = settings.background_animation_speed || 1.0;
   document.getElementById('setting-bg-anim-fps').value = settings.background_animation_fps || 60;
@@ -16235,6 +16244,7 @@ function collectSettingsFromUI() {
 }
 
 async function saveSettingsNow() {
+  _settingsSavePending = false;
   if (!settings) return;
   const prevDir = settings.game_directory;
   collectSettingsFromUI();
@@ -16248,7 +16258,34 @@ async function saveSettingsNow() {
   } catch (e) { showToast('Failed to save settings: ' + e, 'error'); }
 }
 
+
+// ── Reload launcher ──
+// One path for every "Reload" button: write any settings change that is still
+// waiting for the 500ms debounce (a bare location.reload() used to throw it
+// away), then reload through the native webview like the UI watchdog does.
+// Running games are not affected.
+let _reloadingLauncher = false;
+async function reloadLauncher() {
+  if (_reloadingLauncher) return;
+  _reloadingLauncher = true;
+  try {
+    clearTimeout(_settingsSaveTimer);
+    if (_settingsSavePending) await saveSettingsNow();
+    showToast('Reloading launcher…', 'info');
+    await new Promise(r => setTimeout(r, 120)); // let the toast paint
+    if (api.reloadLauncher) await api.reloadLauncher();
+    else window.location.reload();
+  } catch (e) {
+    console.warn('[reload] native reload failed, falling back:', e);
+    window.location.reload();
+  } finally {
+    setTimeout(() => { _reloadingLauncher = false; }, 3000);
+  }
+}
+
+let _settingsSavePending = false;
 function saveSettingsDebounced() {
+  _settingsSavePending = true;
   clearTimeout(_settingsSaveTimer);
   _settingsSaveTimer = setTimeout(saveSettingsNow, 500);
 }
@@ -17022,83 +17059,19 @@ function initSettings() {
       });
       if (!proceed) return;
       try {
-        // Send default settings
-        settings = await api.getSettings();
-        // Reset by saving an empty object which defaults everything.
-        // NOTE: `game_directory` is deliberately NOT included here. It's
-        // not a UI preference, it's the on-disk location of the user's
-        // instances/mods (<game_directory>/versions/instances.json). If
-        // it were reset to '', save_settings() sees the directory as
-        // "changed" and reloads instances from the default .minecraft
-        // folder instead, making the user's real instances vanish from
-        // the UI (they're still on disk, just no longer pointed at).
-        const defaultSettings = {
-          accent_color: ACCENT_DEFAULT,
-          font_family: 'Noto Sans',
-          background_style: 'Default',
-          background_animation_style: 'Starfield',
-          background_animation_speed: 1.0,
-          background_animation_intensity: 1.0,
-          background_animation_fps: 60,
-          enable_transparency: true,
-          enable_panel_tint: true,
-          ui_transparent_opacity: 25,
-          enable_ui_animations: true,
-          tab_animation: 'swipe',
-          use_background_image: false,
-          background_image_path: '',
-          background_image_fit: 'Cover',
-          background_image_dim: 20,
-          background_image_brightness: 100,
-          background_image_tint: false,
-          background_image_vignette: true,
-          notification_style: 'Minimal',
-          notification_animation: 'Slide',
-          close_after_launch: true,
-          minimize_on_launch: false,
-          on_game_close: 'show',
-          enable_system_tray: true,
-          on_launcher_close: 'tray',
-          always_hide_to_tray: false,
-          check_mod_updates_on_startup: true,
-          sound_effects_enabled: true,
-          confirm_destructive_actions: true,
-          min_ram_mb: 512,
-          max_ram_mb: 4096,
-          java_path: null,
-          jvm_args: '',
-          jvm_args_disabled: [],
-          default_zgc_enabled: true,
-          download_threads_auto: true,
-          download_threads: 3,
-          enable_discord_rpc: true,
-          rpc_show_in_launcher: true,
-          rpc_show_instance_name: true,
-          rpc_show_minecraft_version: true,
-          rpc_show_server_ip: false,
-          rpc_show_game_state: false,
-          rpc_custom_state_text: 'In Zero Launcher',
-          rpc_app_id: '1131048770109460500',
-          rpc_show_launcher_activity: true,
-          rpc_tab_instances: true,
-          rpc_tab_mods: true,
-          rpc_tab_settings: true,
-          rpc_tab_logs: true,
-          rpc_state_launching: false,
-          rpc_state_main_menu: false,
-          rpc_state_singleplayer: false,
-          rpc_state_multiplayer: false,
-          redact_tokens: true,
-          debug_mode: true,
-          crash_report_enabled: true,
-          ui_watchdog_enabled: true,
-          enable_crash_analysis: false,
-          auto_open_console_on_launch: false,
-          open_log_when_crash: false,
-        };
-        // Preserve non-UI fields from current settings
-        Object.assign(settings, defaultSettings);
-        await api.updateSettings(settings);
+        // Drop any save still waiting on the debounce - it would put the old
+        // values straight back right after the reset.
+        clearTimeout(_settingsSaveTimer);
+        _settingsSavePending = false;
+        // The real defaults live in Rust (LauncherSettings::default()); the
+        // backend keeps the game directory, setup flags, Java paths and API
+        // keys, resets everything else and returns the fresh settings.
+        settings = await api.resetSettings();
+        ensureAccentFields();
+        try {
+          localStorage.setItem('zl-accent', currentAccentColor());
+          localStorage.setItem('zl-anim', settings.background_animation_style || 'Build Plate');
+        } catch (_) {}
         populateSettingsUI();
         applyThemeFromSettings();
         BG.applyBackgroundImage();
@@ -17716,7 +17689,7 @@ const SETTINGS_SEARCH_CATALOG = [
   { label: 'Accent Color', keywords: 'accent color hex tint primary silver custom color picker', section: 'appearance', sectionLabel: 'Appearance', targetId: 'setting-accent-hex-input' },
   { label: 'Background Base Color', keywords: 'background base color dark shade hex palette', section: 'appearance', sectionLabel: 'Appearance', targetId: 'setting-bg-hex-input' },
   { label: 'Background Style', keywords: 'background gradient theme midnight sunset forest ocean monochrome glow', section: 'appearance', sectionLabel: 'Appearance', targetId: 'bg-style-grid' },
-  { label: 'Animation Style', keywords: 'animation style waves particles fireflies starfield stars space galaxy canvas background', section: 'appearance', sectionLabel: 'Appearance', targetId: 'bg-anim-grid' },
+  { label: 'Animation Style', keywords: 'animation style build plate grid pixels splash waves particles fireflies starfield stars space galaxy canvas background', section: 'appearance', sectionLabel: 'Appearance', targetId: 'bg-anim-grid' },
   { label: 'Animation Speed', keywords: 'animation speed velocity fast slow rate', section: 'appearance', sectionLabel: 'Appearance', targetId: 'setting-bg-anim-speed' },
   { label: 'Animation FPS', keywords: 'animation fps framerate 60 120 30 performance hz', section: 'appearance', sectionLabel: 'Appearance', targetId: 'setting-bg-anim-fps' },
   { label: 'Animation Intensity', keywords: 'animation intensity brightness glow opacity', section: 'appearance', sectionLabel: 'Appearance', targetId: 'setting-bg-anim-intensity' },
@@ -18859,6 +18832,104 @@ const BG = {
     });
   },
 
+  // Build Plate: the splash screen's grid and rising pixels, with three depth
+  // layers, pixel trails, grid blocks that light up and a breathing floor glow.
+  drawBuildPlate(ctx, W, H, r, g, b, speed, aBoost) {
+    const CELL = 32;
+    // Same centring as the splash grid (background-position: center).
+    const ox = Math.round((W % CELL) / 2), oy = Math.round((H % CELL) / 2);
+    const rgba = (a) => `rgba(${r},${g},${b},${Math.min(1, a * aBoost)})`;
+
+    if (!this._plate) this._plate = { pixels: [], cells: [], t: 0, w: 0, h: 0, grid: null, key: '' };
+    const p = this._plate;
+    p.t += speed;
+
+    // Grid lines only change with size or intensity, so draw them once.
+    const key = `${W}x${H}|${aBoost}`;
+    if (p.key !== key) {
+      p.key = key;
+      p.grid = p.grid || document.createElement('canvas');
+      p.grid.width = W; p.grid.height = H;
+      const g2 = p.grid.getContext('2d');
+      g2.fillStyle = `rgba(255,255,255,${Math.min(0.12, 0.035 * aBoost)})`;
+      for (let x = ox; x < W; x += CELL) g2.fillRect(x, 0, 1, H);
+      for (let y = oy; y < H; y += CELL) g2.fillRect(0, y, W, 1);
+    }
+
+    if (p.w !== W || p.h !== H) {
+      p.w = W; p.h = H;
+      const count = IS_WEBKIT_GTK ? 40 : 70;
+      p.pixels = Array.from({ length: count }, (_, i) => {
+        const depth = i % 3; // 0 far, 1 mid, 2 near
+        return {
+          x: Math.random() * W,
+          y: Math.random() * H,
+          size: 2 + depth,
+          vy: 0.18 + depth * 0.2 + Math.random() * 0.15,
+          alpha: 0.3 + depth * 0.22,
+          phase: Math.random() * Math.PI * 2,
+        };
+      });
+      p.cells = [];
+    }
+
+    // Floor glow, slowly breathing.
+    const breath = 0.85 + 0.15 * Math.sin(p.t * 0.012);
+    ctx.save();
+    ctx.translate(W / 2, H);
+    ctx.scale(1, 0.45);
+    const rad = Math.max(1, W * 0.6);
+    const floor = ctx.createRadialGradient(0, 0, 0, 0, 0, rad);
+    floor.addColorStop(0, rgba(0.22 * breath));
+    floor.addColorStop(1, rgba(0));
+    ctx.fillStyle = floor;
+    ctx.fillRect(-rad, -rad, rad * 2, rad);
+    ctx.restore();
+
+    ctx.drawImage(p.grid, 0, 0);
+
+    // Blocks lighting up on the grid, mostly in the lower half.
+    if (p.cells.length < 9 && Math.random() < 0.035 * speed) {
+      const cols = Math.ceil((W - ox) / CELL), rows = Math.ceil((H - oy) / CELL);
+      p.cells.push({
+        x: ox + Math.floor(Math.random() * cols) * CELL,
+        y: oy + Math.floor((0.3 + Math.random() * 0.65) * (rows - 1)) * CELL,
+        life: 0,
+      });
+    }
+    for (let i = p.cells.length - 1; i >= 0; i--) {
+      const c = p.cells[i];
+      c.life += 0.006 * speed;
+      if (c.life >= 1) { p.cells.splice(i, 1); continue; }
+      const a = Math.sin(c.life * Math.PI);
+      ctx.fillStyle = rgba(0.16 * a);
+      ctx.fillRect(c.x + 1, c.y + 1, CELL - 1, CELL - 1);
+      ctx.strokeStyle = rgba(0.55 * a);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(c.x + 0.5, c.y + 0.5, CELL, CELL);
+    }
+
+    // Square pixels with short trails, fading out near the top.
+    const light = (v) => Math.round(v + (255 - v) * 0.45);
+    const color = `rgb(${light(r)},${light(g)},${light(b)})`;
+    ctx.fillStyle = color;
+    p.pixels.forEach(px => {
+      px.y -= px.vy * speed;
+      px.phase += 0.01 * speed;
+      if (px.y < -20) { px.y = H + 10; px.x = Math.random() * W; }
+      const fade = Math.max(0, Math.min(1, px.y / (H * 0.45), (H - px.y) / 60));
+      const a = Math.min(1, px.alpha * fade * aBoost);
+      const x = Math.round(px.x + Math.sin(px.phase) * 8), y = Math.round(px.y);
+      ctx.globalAlpha = a;
+      ctx.fillRect(x, y, px.size, px.size);
+      for (let k = 1; k <= 3; k++) {
+        ctx.globalAlpha = a * (0.3 / k);
+        ctx.fillRect(x, y + k * (px.size + 2), px.size, px.size);
+      }
+    });
+    ctx.globalAlpha = 1;
+  },
+
   createParticles() {
     this.particles = [];
     for (let i = 0; i < 40; i++) {
@@ -18980,7 +19051,7 @@ const BG = {
     // decide whether it draws anything. requestRedraw() wakes the loop back
     // up the moment anything relevant changes (resize, theme/settings, tab
     // regaining focus).
-    const isStaticFrame = !enabled || (s.background_animation_style || 'Starfield') === 'Nothing';
+    const isStaticFrame = !enabled || (s.background_animation_style || 'Build Plate') === 'Nothing';
 
     const W = canvas.width;
     const H = canvas.height;
@@ -19003,7 +19074,7 @@ const BG = {
     const bgStyle = s.background_style || 'Default';
     // "Starfield Drift (Lightweight)" was removed as a distinct style; any
     // settings saved with the old value fall back to the main "Starfield".
-    const rawAnimStyle = s.background_animation_style || 'Starfield';
+    const rawAnimStyle = s.background_animation_style || 'Build Plate';
     const animStyle = rawAnimStyle === 'Starfield Drift' ? 'Starfield' : rawAnimStyle;
     const speed = s.background_animation_speed || 1.0;
     // "Nothing" is a flat, single-color background — no gradient — dark
@@ -19364,6 +19435,9 @@ const BG = {
 
         ctx.restore();
 
+      } else if (animStyle === 'Build Plate') {
+        this.drawBuildPlate(ctx, W, H, r, g, b, speed, aBoost);
+
       } else {
         // Particles (float up) with glow and constellation lines
         ctx.save();
@@ -19584,7 +19658,7 @@ function isUsernameInappropriate(name) {
 const WZ_STEPS = 4;
 const WZ_BG_STYLES = ['Default', 'Midnight', 'Sunset', 'Forest', 'Ocean', 'Monochrome', 'Accent Glow', 'Nothing'];
 const WZ_BG_STYLE_LABELS = { 'Nothing': 'Flat' };
-const WZ_ANIMS = ['Starfield', 'Waves', 'Particles', 'Fireflies', 'Nothing'];
+const WZ_ANIMS = ['Starfield', 'Waves', 'Particles', 'Fireflies', 'Build Plate', 'Nothing'];
 const WZ_ANIM_LABELS = { 'Nothing': 'None' };
 const WZ_USERNAME_RE = /^[A-Za-z0-9_]{3,16}$/;
 
@@ -19655,7 +19729,7 @@ function wzSyncAppearance() {
 
   // Chips
   const bgStyle = settings.background_style || 'Default';
-  const anim = settings.background_animation_style || 'Starfield';
+  const anim = settings.background_animation_style || 'Build Plate';
   wzRenderChips('wz-bg-style', WZ_BG_STYLES, WZ_BG_STYLE_LABELS, bgStyle);
   wzRenderChips('wz-bg-anim', WZ_ANIMS, WZ_ANIM_LABELS, anim);
 
@@ -20358,8 +20432,8 @@ function initCustomTitlebar() {
           }
         },
         {
-          label: 'Reload UI',
-          onClick: () => window.location.reload()
+          label: 'Reload Launcher',
+          onClick: () => reloadLauncher()
         },
         {
           label: 'Inspect (DevTools)',
@@ -20417,6 +20491,16 @@ function splashTick(t) {
 function setStartupSplashProgress(percent, message) {
   if (splashSkipRequested) return;
   const text = document.getElementById('splash-status-text');
+  if (settings) {
+    const accent = currentAccentColor();
+    // Keeps the per-animation splash (and its cache for the next launch) in
+    // sync with the real settings: accent + background animation type.
+    if (window.__zlSplashLook) window.__zlSplashLook(settings.background_animation_style || 'Build Plate', accent);
+    else {
+      document.getElementById('startup-splash-screen')?.style.setProperty('--sl-accent', accent);
+      try { localStorage.setItem('zl-accent', accent); } catch (_) {}
+    }
+  }
   splashTarget = Math.min(100, Math.max(splashTarget, percent)); // never moves backwards
   if (!splashRaf) splashRaf = requestAnimationFrame(splashTick);
   if (text && message) text.textContent = message;
@@ -20675,7 +20759,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await delay(PHASE_DELAY);
 
   // Phase 5: Starfield Engine & Instance Rendering
-  setStartupSplashProgress(76, 'Starting background Starfield engine…');
+  setStartupSplashProgress(76, 'Starting background animation…');
   BG.init();
   CustomScrollbars.init();
   populateSettingsUI();
@@ -21903,8 +21987,8 @@ function initCustomContextMenu() {
     // Always include global Reload and Inspect at the bottom
     addDivider();
 
-    addItem('Reload', () => {
-      window.location.reload();
+    addItem('Reload Launcher', () => {
+      reloadLauncher();
     });
 
     addItem('Inspect', () => {

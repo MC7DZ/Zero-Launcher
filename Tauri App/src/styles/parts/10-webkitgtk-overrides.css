@@ -373,6 +373,11 @@ html.no-ui-animations .dressing-room-modal {
 /* Particles */
 .bga-dot { position: absolute; bottom: -6px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; background: color-mix(in srgb, var(--accent) 80%, #fff); opacity: 0; will-change: transform, opacity; animation: bga-rise var(--t) ease-in-out var(--d) infinite; }
 @keyframes bga-rise { 0% { opacity: 0; transform: translate3d(0, 0, 0); } 20% { opacity: 0.85; } 100% { opacity: 0; transform: translate3d(8px, -100px, 0); } }
+/* Build Plate */
+.bga-grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px); background-size: 24px 16px; }
+.bga-cell { position: absolute; width: 24px; height: 16px; background: color-mix(in srgb, var(--accent) 30%, transparent); opacity: 0; animation: bga-twinkle-cell 3.3s ease-in-out var(--d) infinite; }
+@keyframes bga-twinkle-cell { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+.bga-px { position: absolute; bottom: -6px; left: var(--x); width: var(--s); height: var(--s); background: color-mix(in srgb, var(--accent) 55%, #fff); opacity: 0; animation: bga-rise var(--t) linear var(--d) infinite; }
 /* Fireflies */
 .bga-fly { position: absolute; left: var(--x); top: var(--y); width: 3px; height: 3px; border-radius: 50%; background: #e8ff9a; box-shadow: 0 0 6px 2px rgba(220, 255, 120, 0.55); will-change: transform, opacity; animation: bga-wander var(--t) ease-in-out var(--d) infinite; }
 @keyframes bga-wander {
@@ -383,8 +388,8 @@ html.no-ui-animations .dressing-room-modal {
 }
 .bga-none-label { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); font-size: 9px; font-weight: 700; color: rgba(255,255,255,0.35); letter-spacing: 0.04em; }
 @media (prefers-reduced-motion: reduce) {
-  .bga-stars, .bga-wave, .bga-dot, .bga-fly { animation: none !important; }
-  .bga-dot, .bga-fly { opacity: 0.7; }
+  .bga-stars, .bga-wave, .bga-dot, .bga-fly, .bga-cell, .bga-px { animation: none !important; }
+  .bga-dot, .bga-fly, .bga-cell, .bga-px { opacity: 0.7; }
 }
 
 /* ── Tab animation picker (live mini-launcher previews) ────────────────────
