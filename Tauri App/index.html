@@ -1026,9 +1026,9 @@
                   <input type="checkbox" id="creator-skip-assets" checked />
                   <span class="creator-switch-slider"></span>
                 </div>
-                <span class="creator-skip-assets-label">Skip assets/libraries</span>
+                <span class="creator-skip-assets-label">Skip installing assets</span>
               </label>
-              <div class="creator-help-icon" title="Speeds up installation significantly by skipping the asset and library downloads right now. Any missing files will be automatically downloaded when you launch the game.">
+              <div class="creator-help-icon" title="Speeds up installation significantly by skipping the asset download right now. Any missing files will be automatically downloaded when you launch the game.">
                 ?
               </div>
             </div>
@@ -2268,10 +2268,10 @@
 
         <!-- Floating Action Island -->
         <div class="hypr-actions-island">
-          <label class="hypr-action-toggle toggle-row" for="edit-inst-skip-assets" title="Skip downloading assets during install (missing assets will be downloaded when launching the game)">
-            <input type="checkbox" id="edit-inst-skip-assets" />
+          <label class="hypr-action-toggle toggle-row" for="edit-inst-skip-assets" title="Skip installing assets now (any missing assets are downloaded automatically when you launch the game)">
+            <input type="checkbox" id="edit-inst-skip-assets" checked />
             <span class="toggle-slider"></span>
-            <span class="hypr-action-toggle-label">Skip assets/libraries</span>
+            <span class="hypr-action-toggle-label">Skip installing assets</span>
           </label>
           <button id="btn-cancel-edit-instance-2" class="btn-ghost">Cancel</button>
           <button id="btn-save-edit-instance" class="btn-accent">Save Changes</button>
@@ -2724,6 +2724,7 @@
               </span>
               <input type="text" id="mods-search" class="mods-search-input" placeholder="Search mods…" autocomplete="off" />
             </div>
+            <button id="btn-update-all" class="btn-pill btn-sm btn-update-all-pill" title="Download every available update at once (run Updates first)" disabled>⬆ Update All</button>
           </div>
           <div class="mods-top-panel-right">
             <div class="mods-actions-group">
@@ -2940,7 +2941,17 @@
                   </svg>
                 </span>
                 <input type="text" id="discover-query" class="discover-search-box-input" placeholder="Search Modrinth…" autocomplete="off" />
-                <button id="discover-search-btn" class="btn-accent discover-search-box-go" title="Search">Go</button>
+                <button id="discover-search-clear" class="discover-search-clear hidden" type="button" title="Clear search (Esc)" aria-label="Clear search">✕</button>
+                <div id="discover-search-status" class="discover-search-status" data-state="idle" data-platform="modrinth" role="status" aria-live="polite">
+                  <span class="dss-icons" aria-hidden="true">
+                    <svg class="dss-ico dss-ico-idle" viewBox="0 0 24 24" fill="none"><circle cx="10.5" cy="10.5" r="6" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                    <svg class="dss-ico dss-ico-typing" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span class="dss-ico dss-ico-searching mini-spinner"></span>
+                    <svg class="dss-ico dss-ico-done" viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <svg class="dss-ico dss-ico-error" viewBox="0 0 24 24" fill="none"><path d="M12 6v7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.4" fill="currentColor"/></svg>
+                  </span>
+                  <span class="dss-text">Type to search</span>
+                </div>
               </div>
             </div>
 

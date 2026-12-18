@@ -1501,13 +1501,6 @@
 .discover-search-box-input:focus { outline: none; }
 .discover-search-box-input::placeholder { color: var(--text-muted); }
 
-.discover-search-box-go {
-  height: 36px;
-  padding: 0 18px;
-  border-radius: calc(8px * var(--rk, 1));
-  font-size: 13px;
-  flex-shrink: 0;
-}
 
 .discover-filter-field select.input-field {
   font-size: 12.5px;
@@ -1779,3 +1772,67 @@
 }
 .mod-toggle-wrap input:checked + .mod-toggle-slider { background: var(--accent); }
 .mod-toggle-wrap input:checked + .mod-toggle-slider::after { transform: translateX(18px); }
+
+
+/* Search box extras: clear button + in-flight spinner */
+.discover-search-clear {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: calc(13px * var(--rk, 1));
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.discover-search-clear:hover { background: rgba(255, 255, 255, 0.16); color: var(--text); }
+.discover-search-clear.hidden { display: none; }
+.discover-search-spinner {
+  display: none;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  border-top-color: transparent;
+  animation: mini-spinner-spin 0.7s linear infinite;
+}
+.discover-search-box.is-searching .discover-search-spinner { display: inline-block; }
+
+
+/* Search status — small, flat, follows the corner-radius setting and the
+   active platform's colour (Modrinth green / CurseForge orange). */
+.discover-search-status {
+  --status-accent: #00af5c;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: calc(8px * var(--rk, 1));
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.discover-search-status[data-platform="curseforge"] { --status-accent: #eb622b; }
+.discover-search-status .dss-icons { display: inline-flex; width: 13px; height: 13px; flex-shrink: 0; }
+.discover-search-status .dss-ico { display: none; width: 13px; height: 13px; }
+.discover-search-status[data-state="idle"] .dss-ico-idle,
+.discover-search-status[data-state="typing"] .dss-ico-typing,
+.discover-search-status[data-state="searching"] .dss-ico-searching,
+.discover-search-status[data-state="done"] .dss-ico-done,
+.discover-search-status[data-state="error"] .dss-ico-error { display: block; }
+.discover-search-status[data-state="typing"] .dss-ico-typing { color: var(--status-accent); animation: dss-pulse 1.2s ease-in-out infinite; }
+.discover-search-status[data-state="searching"] { color: var(--text); }
+.discover-search-status[data-state="searching"] .dss-ico-searching { color: var(--status-accent); }
+.discover-search-status[data-state="done"] { color: var(--text); }
+.discover-search-status[data-state="done"] .dss-ico-done { color: var(--status-accent); }
+.discover-search-status[data-state="error"] { color: var(--danger, #f87171); }
+@keyframes dss-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+@media (max-width: 560px) { .discover-search-status .dss-text { display: none; } .discover-search-status { padding: 0 9px; } }

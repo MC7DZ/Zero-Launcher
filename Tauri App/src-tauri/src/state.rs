@@ -260,7 +260,13 @@ impl AppState {
     pub fn finish_generic_download(&self, id: &str) {
         let mut map = self.generic_cancels.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(flag) = map.get(id) {
-            if !flag.load(std::sync::atomic::Ordering::Relaxed) {
+            // Several downloads can share one id (a preset / Update All /
+            // Fix Mods batch running concurrently). Only drop the entry
+            // when we're the last holder (map + the caller's own clone);
+            // otherwise a later Cancel would flip a brand-new flag that the
+            // still-running downloads never see, so Cancel did nothing.
+            let last_holder = Arc::strong_count(flag) <= 2;
+            if last_holder && !flag.load(std::sync::atomic::Ordering::Relaxed) {
                 map.remove(id);
             }
         }

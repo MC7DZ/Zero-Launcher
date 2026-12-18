@@ -708,9 +708,10 @@
   align-items: center;
   gap: 10px;
   flex: 1 1 auto;
-  max-width: 480px;
+  max-width: 620px;
   min-width: 180px;
 }
+.mods-top-panel-center .btn-update-all-pill { flex-shrink: 0; white-space: nowrap; }
 
 .mods-search-box {
   display: flex;
@@ -3581,3 +3582,30 @@ body.screenshot-lightbox-open {
 }
 .icon-lib-option:hover .icon-lib-remove { opacity: 1; pointer-events: auto; }
 .icon-lib-remove:hover { background: #c0392b; }
+
+
+/* Update All: green when updates are available, animated while running */
+.mods-top-panel .btn-update-all-pill:disabled { opacity: 0.5; cursor: default; }
+.mods-top-panel .btn-update-all-pill.has-updates {
+  background: rgba(22,163,74,0.18);
+  border-color: rgba(22,163,74,0.5);
+  color: #22c55e;
+}
+.mods-top-panel .btn-update-all-pill.has-updates:hover:not(:disabled) {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+.mods-top-panel .btn-update-all-pill.is-downloading {
+  opacity: 1;
+  animation: update-pulse 1.2s ease-in-out infinite;
+}
+.mods-actions .btn-update-mod.is-downloading,
+.mod-actions .btn-update-mod.is-downloading {
+  opacity: 1;
+  animation: update-pulse 1.2s ease-in-out infinite;
+}
+@keyframes update-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.45); }
+  50%      { box-shadow: 0 0 0 6px rgba(34,197,94,0); background-color: rgba(22,163,74,0.3); }
+}

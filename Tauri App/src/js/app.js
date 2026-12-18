@@ -3086,6 +3086,17 @@ function initDownloadWidget() {
     removeCard(id, success ? 1500 : 2200);
   }
 
+  // Programmatic equivalent of pressing Cancel on a card (used by windows
+  // that have their own Cancel button for a running batch).
+  async function cancelGenericDownloadById(id) {
+    const card = cards.get(id);
+    if (card) card.cancelled = true;
+    try {
+      if (card && card.onCancel) await card.onCancel();
+      else await api.cancelGenericDownload(id);
+    } catch (e) { console.error('Cancel failed', e); }
+  }
+
   function isGenericDownloadCancelled(id) {
     const card = cards.get(id);
     return !!(card && card.cancelled);
@@ -3125,6 +3136,7 @@ function initDownloadWidget() {
     update: updateGenericDownload,
     end: endGenericDownload,
     isCancelled: isGenericDownloadCancelled,
+    cancel: cancelGenericDownloadById,
     beginInstanceInstall: beginInstanceInstallPlaceholder,
     failInstanceInstall,
     setIcon: setGenericDownloadIcon,
@@ -6843,7 +6855,9 @@ function initInstanceActions() {
     const editAlwaysOfflineChk = document.getElementById('edit-inst-always-offline');
     const editSkipAssetsChk = document.getElementById('edit-inst-skip-assets');
     if (editAlwaysOfflineChk) editAlwaysOfflineChk.checked = !!inst.always_offline;
-    if (editSkipAssetsChk) editSkipAssetsChk.checked = !!inst.always_offline;
+    // On by default every time the editor opens (it only affects a reinstall,
+    // it isn't stored per-instance).
+    if (editSkipAssetsChk) editSkipAssetsChk.checked = true;
     populateEditJavaDropdown(inst.java_path);
 
     editMcVersionSelect.innerHTML = '<option>Loading…</option>';
@@ -8001,6 +8015,119 @@ function setUpdateButtonsBusy(busy) {
   modsUpdateCheckBusy = busy;
   const checkBtn = document.getElementById('btn-check-updates');
   if (checkBtn) checkBtn.disabled = busy;
+  refreshUpdateAllButton();
+}
+
+// Pending updates for the current grid, minus anything the modpack itself
+// manages (those cards have no Update button and shouldn't be touched).
+function isModpackManagedPath(path) {
+  const list = currentModpackInfo && currentModpackInfo.mods ? currentModpackInfo.mods : [];
+  if (!list.length) return false;
+  let base = String(path || '').split(/[/\\]/).pop().toLowerCase();
+  if (base.endsWith('.disabled')) base = base.slice(0, -9);
+  return list.some(m => {
+    let b = String(m).split(/[/\\]/).pop().toLowerCase();
+    if (b.endsWith('.disabled')) b = b.slice(0, -9);
+    return b === base;
+  });
+}
+
+function getPendingUpdates() {
+  const out = [];
+  for (const [path, info] of modUpdateInfo) {
+    if (info && info.file && !isModpackManagedPath(path)) out.push(info);
+  }
+  return out;
+}
+
+function refreshUpdateAllButton() {
+  const btn = document.getElementById('btn-update-all');
+  if (!btn) return;
+  const n = getPendingUpdates().length;
+  btn.disabled = modsUpdateCheckBusy || n === 0;
+  btn.classList.toggle('has-updates', n > 0);
+  if (modsUpdateAllRunning) return; // keep the spinner label while running
+  btn.textContent = n > 0 ? `⬆ Update All (${n})` : '⬆ Update All';
+}
+
+let modsUpdateAllRunning = false;
+function setUpdateAllRunning(on, total) {
+  modsUpdateAllRunning = on;
+  const btn = document.getElementById('btn-update-all');
+  if (!btn) return;
+  btn.classList.toggle('is-downloading', on);
+  if (on) btn.innerHTML = `<span class="mini-spinner"></span> Updating${total ? ' ' + total : ''}…`;
+  else refreshUpdateAllButton();
+}
+
+// Spinner/glow on a single card's Update button while its file downloads.
+function setCardUpdating(path, on) {
+  const grid = document.getElementById('mods-grid');
+  if (!grid) return;
+  for (const card of grid.querySelectorAll('.mod-card')) {
+    if (card.dataset.path !== path) continue;
+    const b = card.querySelector('.btn-update-mod');
+    if (!b) return;
+    b.classList.toggle('is-downloading', on);
+    b.disabled = on;
+    b.innerHTML = on ? '<span class="mini-spinner"></span>' : DOWNLOAD_ICON_SVG;
+    return;
+  }
+}
+
+// Downloads every update in `ups` (concurrently, per the user's download
+// setting) into one download card, removes the replaced jars, and returns
+// how many succeeded. Does NOT reload the grid — callers do that once.
+async function runUpdateAll(ups, dlId, type = activeContentType) {
+  const directory = getModsTargetDirectory();
+  const list = (ups || []).filter(u => u && u.file && u.mod && !isModpackManagedPath(u.mod.path));
+  let done = 0;
+  const cancelled = () => dlId && dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId);
+  await runWithConcurrency(list, getDownloadConcurrency(), async (u) => {
+    if (cancelled()) return;
+    const label = u.mod.name || u.mod.file_name || u.file.filename;
+    setCardUpdating(u.mod.path, true);
+    try {
+      if (dlId && dlWidgetGeneric) dlWidgetGeneric.update(dlId, undefined, `Updating ${label}…`);
+      await trackedDiscoverDownload(directory, projectTypeForContentType(type), u.file.url, u.file.filename, dlId);
+      await deleteOldModFileIfReplaced(directory, u.mod.path, u.file.filename);
+      modUpdateInfo.delete(u.mod.path);
+      done++;
+    } catch (e) {
+      console.error('Update failed for', label, e);
+      setCardUpdating(u.mod.path, false);
+    }
+  });
+  return done;
+}
+
+// Brings the mods grid in line with `items` WITHOUT wiping it: cards whose
+// file/state didn't change stay in the DOM untouched, changed ones are
+// swapped in place (no fade-in), new ones are added, missing ones removed.
+// This is what stops the whole list from flashing after a single update.
+function reconcileModCards(grid, items, directory, type, preservedIcons) {
+  const existing = new Map();
+  grid.querySelectorAll('.mod-card').forEach(c => existing.set(c.dataset.path, c));
+  Array.from(grid.children).forEach(el => { if (!el.classList.contains('mod-card')) el.remove(); });
+
+  const wanted = [];
+  items.forEach((item, index) => {
+    const sig = `${item.enabled ? 1 : 0}|${item.version || ''}`;
+    let card = existing.get(item.path);
+    if (card && card._reconSig === sig) {
+      existing.delete(item.path);
+      card._mod = item;
+    } else {
+      if (card) existing.delete(item.path);
+      card = createVirtualModCard(item, directory, preservedIcons.get(item.path), type, index);
+      card._hasEverRendered = true;
+    }
+    wanted.push(card);
+  });
+  existing.forEach(c => { if (modVirtualObserver) modVirtualObserver.unobserve(c); c.remove(); });
+  wanted.forEach((card, i) => {
+    if (grid.children[i] !== card) grid.insertBefore(card, grid.children[i] || null);
+  });
 }
 
 
@@ -8032,6 +8159,7 @@ function refreshUpdateButtonsOnVisibleCards() {
     if (btn) btn.classList.toggle('has-update', hasUpdate);
     card.classList.toggle('mod-update-glow', hasUpdate);
   });
+  refreshUpdateAllButton();
 }
 
 // Checks mod updates for the currently selected/targeted instance only —
@@ -8442,7 +8570,7 @@ function renderModCardContent(card) {
       card.classList.remove('mod-update-glow');
       showToast(`Updated ${modLabel}`, 'success');
       ok = true;
-      await loadMods();
+      await loadMods({ keepCards: true });
     } catch (e) {
       const cancelled = dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId);
       if (!cancelled) showToast('Update failed: ' + e, 'error');
@@ -8520,6 +8648,7 @@ function createVirtualModCard(mod, directory, preservedIconHtml, type, index = 0
   card._preservedIconHtml = preservedIconHtml;
   card._isRendered = false;
   card._staggerIndex = index;
+  card._reconSig = `${mod.enabled ? 1 : 0}|${mod.version || ''}`;
 
   card.addEventListener('click', (e) => {
     if (e.target.closest('.mod-actions')) return;
@@ -8718,6 +8847,8 @@ function setContentType(type) {
   // Check Updates doesn't apply to screenshots, worlds, or servers
   const canUpdate = type === 'mod' || type === 'resourcepack' || type === 'shaderpack';
   if (checkUpdatesBtn) checkUpdatesBtn.style.display = canUpdate ? '' : 'none';
+  const updateAllBtnEl = document.getElementById('btn-update-all');
+  if (updateAllBtnEl) updateAllBtnEl.style.display = canUpdate ? '' : 'none';
   if (openBtn) openBtn.title = `Open this instance's ${label.toLowerCase()} folder`;
   // The screenshots, worlds, and servers grids use their own CSS layout classes
   if (grid) {
@@ -8894,7 +9025,7 @@ let activeModsView = 'normal'; // 'normal' | 'modpack'
 async function loadMods(opts) {
   const auto = !!(opts && opts.auto === true);
   if (activeContentType === 'resourcepack' || activeContentType === 'shaderpack') {
-    return loadPacksGrid(activeContentType, auto);
+    return loadPacksGrid(activeContentType, auto, !!(opts && opts.keepCards));
   }
   if (activeContentType === 'screenshot') {
     return loadScreenshotsGrid(auto);
@@ -8956,6 +9087,8 @@ async function loadMods(opts) {
   const fixModsRunBtn = document.getElementById('btn-fix-mods-run');
   const fixModsWrapper = document.querySelector('.fix-mods-wrapper');
   if (checkUpdatesBtn) checkUpdatesBtn.style.display = isModpackView ? 'none' : '';
+  const updateAllBtnEl2 = document.getElementById('btn-update-all');
+  if (updateAllBtnEl2) updateAllBtnEl2.style.display = isModpackView ? 'none' : '';
   if (fixModsRunBtn) fixModsRunBtn.style.display = isModpackView ? 'none' : '';
   if (fixModsWrapper) fixModsWrapper.style.display = isModpackView ? 'none' : '';
 
@@ -8972,6 +9105,7 @@ async function loadMods(opts) {
   if (modpackTabBtn) modpackTabBtn.classList.toggle('active', activeModsView === 'modpack');
 
   modUpdateInfo = modUpdateInfoByDir.get(modsCacheKey(targetInstance, directory)) || new Map();
+  refreshUpdateAllButton();
 
   const preservedIcons = new Map();
   grid.querySelectorAll('.mod-card').forEach(card => {
@@ -9022,6 +9156,15 @@ async function loadMods(opts) {
     if (auto && sig === modsGridSignature && grid.querySelector('.mod-card')) return;
     modsGridSignature = sig;
 
+    if (opts && opts.keepCards && displayedMods.length > 0 && grid.querySelector('.mod-card')) {
+      reconcileModCards(grid, displayedMods, directory, 'mod', preservedIcons);
+      updateModsCount();
+      updateDeleteSelectedState();
+      filterMods();
+      refreshUpdateButtonsOnVisibleCards();
+      return;
+    }
+
     const frag = document.createDocumentFragment();
     if (displayedMods.length === 0) {
       const empty = document.createElement('div');
@@ -9051,7 +9194,7 @@ async function loadMods(opts) {
 // branch above, just against `list_packs`/the resourcepacks|shaderpacks
 // folder instead of `list_mods`/mods, and with no modpack-mods subpanel
 // (packs aren't split into "user" vs "modpack-managed").
-async function loadPacksGrid(type, auto) {
+async function loadPacksGrid(type, auto, keepCards) {
   if (!settings) return;
   const myGeneration = modsLoadGeneration;
   const grid = document.getElementById('mods-grid');
@@ -9068,6 +9211,7 @@ async function loadPacksGrid(type, auto) {
   const directory = targetInstance ? (targetInstance.directory || settings.game_directory) : settings.game_directory;
 
   modUpdateInfo = modUpdateInfoByDir.get(modsCacheKey(targetInstance, directory, type)) || new Map();
+  refreshUpdateAllButton();
 
   const preservedIcons = new Map();
   grid.querySelectorAll('.mod-card').forEach(card => {
@@ -9087,6 +9231,14 @@ async function loadPacksGrid(type, auto) {
     const sig = modsListSignature(`pack:${type}`, directory, items);
     if (auto && sig === modsGridSignature && grid.querySelector('.mod-card')) return;
     modsGridSignature = sig;
+    if (keepCards && items.length > 0 && grid.querySelector('.mod-card')) {
+      reconcileModCards(grid, items, directory, type, preservedIcons);
+      updateModsCount();
+      updateDeleteSelectedState();
+      filterMods();
+      refreshUpdateButtonsOnVisibleCards();
+      return;
+    }
     const frag = document.createDocumentFragment();
     if (items.length === 0) {
       const empty = document.createElement('div');
@@ -11417,12 +11569,43 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const up = await runCheckUpdates();
         showToast(up.length === 0 ? 'No updates found' : `${up.length} update(s) available`, up.length === 0 ? 'success' : 'info');
-        // Reload so each updatable mod's card shows its green Update button.
-        await loadMods();
+        // Update buttons are toggled in place by checkUpdatesForDirectory;
+        // reconcile just picks up any list changes without a full redraw.
+        await loadMods({ keepCards: true });
       } finally {
         setUpdateButtonsBusy(false);
       }
     });
+  }
+
+  const updateAllBtn = document.getElementById('btn-update-all');
+  if (updateAllBtn) {
+    updateAllBtn.addEventListener('click', async () => {
+      if (modsUpdateCheckBusy) return;
+      const ups = getPendingUpdates();
+      if (ups.length === 0) { showToast('Nothing to update — run Updates first', 'info'); return; }
+      setUpdateButtonsBusy(true);
+      const dlId = genDlId('mods-update-all');
+      if (dlWidgetGeneric) dlWidgetGeneric.begin(dlId, 'Downloading…', `Updating ${ups.length} item${ups.length === 1 ? '' : 's'}…`, { icon: 'update' });
+      let updated = 0;
+      setUpdateAllRunning(true, ups.length);
+      try {
+        updated = await runUpdateAll(ups, dlId);
+        const failed = ups.length - updated;
+        if (updated > 0) showToast(`Updated ${updated} item${updated === 1 ? '' : 's'}` + (failed > 0 ? `, ${failed} failed` : ''), failed > 0 ? 'warning' : 'success');
+        else if (!(dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId))) showToast('Update failed', 'error');
+        await loadMods({ keepCards: true });
+      } catch (e) {
+        showToast('Update All failed: ' + e, 'error');
+      } finally {
+        if (dlWidgetGeneric) dlWidgetGeneric.end(dlId, updated > 0, updated > 0 ? `Updated ${updated}` : undefined);
+        modsUpdateAllRunning = false;
+        const uab = document.getElementById('btn-update-all');
+        if (uab) uab.classList.remove('is-downloading');
+        setUpdateButtonsBusy(false);
+      }
+    });
+    refreshUpdateAllButton();
   }
 
   if (fixBtn && fixInline) {
@@ -11532,7 +11715,7 @@ document.addEventListener('DOMContentLoaded', () => {
           updated = await runUpdateAll(up, dlId).catch(e => { console.error(e); return 0; });
         }
 
-        await loadMods();
+        await loadMods({ keepCards: true });
 
         const parts = [];
         if (depsInstalled > 0) parts.push(`installed ${depsInstalled} dependenc${depsInstalled === 1 ? 'y' : 'ies'}`);
@@ -11984,11 +12167,39 @@ async function loadPresetIconInto(container, presetId) {
   }
 }
 
+// Resolves the file to download for one preset mod. Uses the dedicated
+// backend resolver first; if that finds nothing (or errors), falls back to
+// the exact lookup the Discover tab uses, so one flaky path can't leave the
+// whole preset sitting there not downloading anything.
+async function resolvePresetModDownload(modrinthId, loader, mcVersion) {
+  let firstErr = null;
+  try {
+    const info = await api.resolvePresetModUrl(modrinthId, loader, mcVersion);
+    if (info && info.url) return info;
+  } catch (e) {
+    firstErr = e;
+    console.warn('[preset] resolve_preset_mod_url failed, trying fallback', modrinthId, e);
+  }
+  try {
+    const versions = await api.discoverGetVersions(modrinthId, loader ? String(loader).toLowerCase() : null, mcVersion || null);
+    if (versions && versions.length) {
+      const f = (versions[0].files || []).find(x => x.primary) || (versions[0].files || [])[0];
+      if (f && f.url) return { url: f.url, file_name: f.filename };
+    }
+  } catch (e) {
+    console.warn('[preset] fallback version lookup failed', modrinthId, e);
+    if (firstErr) throw e;
+  }
+  if (firstErr) throw firstErr;
+  return null;
+}
+
 // ── Apply Preset overlay ──
 let applyPresetState = null; // { preset, targetInstance, checkboxRows: [{name, modrinthId, checkbox, statusEl}] }
 // True only while mods/config are actually being applied — same purpose as
 // modpackImportTaskRunning above.
 let applyPresetTaskRunning = false;
+let applyPresetCurrentDlId = null;
 
 function setPresetModStatus(row, status, label) {
   row.statusEl.className = 'apply-preset-mod-status ' + status;
@@ -12080,7 +12291,20 @@ function closeApplyPresetOverlay() {
 function initApplyPresetOverlayEvents() {
   document.getElementById('btn-close-apply-preset').addEventListener('click', closeApplyPresetOverlay);
   const cancelBtn = document.getElementById('btn-cancel-apply-preset');
-  if (cancelBtn) cancelBtn.addEventListener('click', closeApplyPresetOverlay);
+  if (cancelBtn) cancelBtn.addEventListener('click', async () => {
+    // While a preset is being applied, Cancel must actually stop it —
+    // not just hide the window and leave downloads running behind it.
+    if (applyPresetTaskRunning && applyPresetCurrentDlId) {
+      cancelBtn.disabled = true;
+      const lbl = document.getElementById('apply-preset-progress-label');
+      if (lbl) lbl.textContent = 'Cancelling…';
+      if (dlWidgetGeneric && dlWidgetGeneric.cancel) await dlWidgetGeneric.cancel(applyPresetCurrentDlId);
+      else await api.cancelGenericDownload(applyPresetCurrentDlId).catch(() => {});
+      cancelBtn.disabled = false;
+      return;
+    }
+    closeApplyPresetOverlay();
+  });
   document.getElementById('btn-preset-select-all').addEventListener('click', () => {
     if (!applyPresetState) return;
     applyPresetState.rows.forEach(r => { if (!r.checkbox.disabled) r.checkbox.checked = true; });
@@ -12119,6 +12343,7 @@ function initApplyPresetOverlayEvents() {
     const loader = (targetInstance.loader && targetInstance.loader !== 'vanilla') ? targetInstance.loader : null;
     const mcVersion = targetInstance.minecraft_version;
 
+    try {
     if (dlWidgetGeneric) {
       // No custom onCancel — the default already does exactly what's
       // needed: flag the card as cancelled (so isCancelled(dlId) below sees
@@ -12134,7 +12359,12 @@ function initApplyPresetOverlayEvents() {
         dlWidgetGeneric.setIcon(dlId, dataUrl, 'preset');
       }).catch(() => {});
     }
+    } catch (e) {
+      // The downloads card is cosmetic — never let it stop the apply itself.
+      console.error('[preset] could not set up the downloads card', e);
+    }
     const cancelled = () => dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId);
+    console.info('[preset] applying', preset.id, 'to', directory, { loader, mcVersion, mods: selected.length, config: useConfig });
 
     selected.forEach(r => setPresetModStatus(r, 'waiting', 'Queued'));
 
@@ -12142,61 +12372,73 @@ function initApplyPresetOverlayEvents() {
     let failedCount = 0;
     let wasCancelled = false;
     let settledCount = 0;
-
-    // Multiple mods download at once (Settings → Performance & Java →
-    // Concurrent Downloads, default 3) instead of strictly one-at-a-time —
-    // each still gets its own row/status update and counts toward the same
-    // shared progress bar as they finish, in whatever order that happens.
-    await runWithConcurrency(selected, getDownloadConcurrency(), async (r) => {
-      if (cancelled()) { wasCancelled = true; setPresetModStatus(r, 'skipped', 'Cancelled'); return; }
-
-      setPresetModStatus(r, 'downloading', 'Downloading…');
-
-      try {
-        const info = await api.resolvePresetModUrl(r.modrinthId, loader, mcVersion);
-        if (cancelled()) { wasCancelled = true; setPresetModStatus(r, 'skipped', 'Cancelled'); return; }
-        if (!info) {
-          failedCount++;
-          setPresetModStatus(r, 'failed', 'No compatible version found');
-          return;
-        }
-        await trackedDiscoverDownload(directory, 'mod', info.url, info.file_name, dlId, r.name);
-        installedCount++;
-        setPresetModStatus(r, 'installed', 'Downloaded');
-      } catch (e) {
-        if (cancelled() || String(e).toLowerCase().includes('cancel')) {
-          wasCancelled = true;
-          setPresetModStatus(r, 'skipped', 'Cancelled');
-        } else {
-          failedCount++;
-          setPresetModStatus(r, 'failed', String(e));
-        }
-      } finally {
-        settledCount++;
-        progressLabel.textContent = `Applying preset… (${settledCount} / ${selected.length})`;
-        if (dlWidgetGeneric) {
-          dlWidgetGeneric.update(dlId, null, `${settledCount} / ${selected.length} mods`, (settledCount / selected.length) * 100);
-        }
-      }
-    });
-
     let configCopied = false;
     let configError = null;
-    if (useConfig && !cancelled()) {
-      try {
-        configCopied = await api.applyPresetConfig(preset.id, directory);
-      } catch (e) {
-        configError = String(e);
+    let fatalError = null;
+    applyPresetCurrentDlId = dlId;
+
+    try {
+      // Multiple mods download at once (Settings → Performance & Java →
+      // Concurrent Downloads, default 3), each with its own row/status.
+      await runWithConcurrency(selected, getDownloadConcurrency(), async (r) => {
+        if (cancelled()) { wasCancelled = true; setPresetModStatus(r, 'skipped', 'Cancelled'); settledCount++; return; }
+
+        setPresetModStatus(r, 'downloading', 'Downloading…');
+
+        try {
+          const info = await resolvePresetModDownload(r.modrinthId, loader, mcVersion);
+          if (cancelled()) { wasCancelled = true; setPresetModStatus(r, 'skipped', 'Cancelled'); return; }
+          if (!info) {
+            failedCount++;
+            setPresetModStatus(r, 'failed', 'No compatible version found');
+            return;
+          }
+          await trackedDiscoverDownload(directory, 'mod', info.url, info.file_name, dlId, r.name);
+          installedCount++;
+          setPresetModStatus(r, 'installed', 'Downloaded');
+        } catch (e) {
+          if (cancelled() || String(e).toLowerCase().includes('cancel')) {
+            wasCancelled = true;
+            setPresetModStatus(r, 'skipped', 'Cancelled');
+          } else {
+            failedCount++;
+            setPresetModStatus(r, 'failed', String(e));
+          }
+        } finally {
+          settledCount++;
+          progressLabel.textContent = `Applying preset… (${Math.min(settledCount, selected.length)} / ${selected.length})`;
+          if (dlWidgetGeneric) {
+            dlWidgetGeneric.update(dlId, null, `${Math.min(settledCount, selected.length)} / ${selected.length} mods`, (Math.min(settledCount, selected.length) / selected.length) * 100);
+          }
+        }
+      });
+
+      if (cancelled()) wasCancelled = true;
+
+      if (useConfig && !wasCancelled) {
+        try {
+          configCopied = await api.applyPresetConfig(preset.id, directory);
+        } catch (e) {
+          configError = String(e);
+        }
+      }
+    } catch (e) {
+      console.error('Apply preset failed', e);
+      fatalError = String(e);
+    } finally {
+      applyPresetCurrentDlId = null;
+      if (dlWidgetGeneric) {
+        dlWidgetGeneric.update(dlId, null, `${installedCount} / ${selected.length} mods`, 100);
+        dlWidgetGeneric.end(dlId, !wasCancelled && !fatalError && failedCount === 0, wasCancelled ? 'Cancelled' : undefined);
       }
     }
 
-    if (dlWidgetGeneric) {
-      dlWidgetGeneric.update(dlId, null, `${installedCount} / ${selected.length} mods`, 100);
-      dlWidgetGeneric.end(dlId, !wasCancelled && failedCount === 0, wasCancelled ? 'Cancelled' : undefined);
-    }
-
-    if (wasCancelled) {
-      showToast('Preset application cancelled', 'info', 'Cancelled');
+    if (fatalError) {
+      showToast(`Failed to apply preset: ${fatalError}`, 'error', 'Preset failed');
+    } else if (wasCancelled) {
+      showToast(installedCount > 0
+        ? `Preset application cancelled (${installedCount} mod${installedCount === 1 ? '' : 's'} had already been installed)`
+        : 'Preset application cancelled', 'info', 'Cancelled');
     } else {
       let msg = selected.length ? `Installed ${installedCount} of ${selected.length} mod(s).` : '';
       if (configCopied) msg += (msg ? '\n' : '') + 'Copied the recommended mods config.';
@@ -12209,15 +12451,12 @@ function initApplyPresetOverlayEvents() {
       }
     }
 
-    loadModInstances().then(() => loadMods()).catch(() => {});
+    loadModInstances().then(() => loadMods({ keepCards: true })).catch(() => {});
     confirmBtn.disabled = false;
     confirmBtn.textContent = 'Apply Preset';
     applyPresetTaskRunning = false;
-    // Task is done — if this window was minimized to the tray, clear that
-    // entry now rather than waiting for the auto-close below (which is
-    // purely cosmetic timing and shouldn't gate the tray).
     if (window.hwDone) window.hwDone('apply-preset-overlay');
-    setTimeout(closeApplyPresetOverlay, wasCancelled ? 300 : 900);
+    setTimeout(closeApplyPresetOverlay, wasCancelled ? 300 : (failedCount || fatalError ? 2500 : 900));
   });
 }
 
@@ -12863,6 +13102,21 @@ function updateDiscoverPagination() {
   if (countLabel) countLabel.textContent = `${formatDiscoverCount(discoverState.totalHits)} ${typeLabel}`;
 }
 
+// Live status pill inside the Discover search box — says what the search is
+// doing right now instead of a button: idle / waiting for you to stop typing /
+// searching / results / error.
+function setDiscoverSearchStatus(state, text) {
+  const el = document.getElementById('discover-search-status');
+  if (!el) return;
+  el.dataset.state = state;
+  el.dataset.platform = discoverState.platform === 'curseforge' ? 'curseforge' : 'modrinth';
+  const t = el.querySelector('.dss-text');
+  if (t) t.textContent = text;
+}
+function discoverIdleStatusText() {
+  return 'Type to search';
+}
+
 async function performDiscoverSearch() {
   const grid = document.getElementById('discover-results');
   if (!grid) return;
@@ -12871,6 +13125,9 @@ async function performDiscoverSearch() {
   // leaving the newer search's output intact instead of overwriting it.
   const myGeneration = ++discoverSearchGeneration;
   showDiscoverSkeletons();
+  const searchBox = document.querySelector('.discover-search-box');
+  if (searchBox) searchBox.classList.add('is-searching');
+  setDiscoverSearchStatus('searching', 'Searching…');
 
   const isShader = discoverState.type === 'shader';
   const wantsLoaderEnv = discoverState.type === 'mod' || discoverState.type === 'modpack';
@@ -12911,9 +13168,15 @@ async function performDiscoverSearch() {
     discoverState.totalHits = result.total_hits || 0;
     renderDiscoverResults(result.hits || []);
     updateDiscoverPagination();
+    const n = discoverState.totalHits;
+    setDiscoverSearchStatus('done', n > 0 ? `${formatDiscoverCount(n)} result${n === 1 ? '' : 's'}` : 'No results');
   } catch (e) {
     if (myGeneration !== discoverSearchGeneration) return;
+    setDiscoverSearchStatus('error', 'Search failed');
     grid.innerHTML = `<div class="empty-state"><span style="color:var(--danger)">${discoverEscape(String(e))}</span></div>`;
+  } finally {
+    // Only the newest search owns the spinner.
+    if (myGeneration === discoverSearchGeneration && searchBox) searchBox.classList.remove('is-searching');
   }
 }
 
@@ -14436,6 +14699,11 @@ function updateDiscoverFiltersUI() {
   if (qInput) {
     qInput.value = discoverState.query || '';
     qInput.placeholder = isCf ? 'Search CurseForge…' : 'Search Modrinth…';
+    const st = document.getElementById('discover-search-status');
+    if (st) {
+      st.dataset.platform = isCf ? 'curseforge' : 'modrinth';
+      if (st.dataset.state === 'idle') setDiscoverSearchStatus('idle', discoverIdleStatusText());
+    }
   }
   const gvSelect = document.getElementById('discover-game-version-select');
   if (gvSelect) gvSelect.value = discoverState.gameVersion || '';
@@ -14475,14 +14743,64 @@ function initDiscover() {
   const prevBtn = document.getElementById('discover-prev-page');
   const nextBtn = document.getElementById('discover-next-page');
 
+  const clearBtn = document.getElementById('discover-search-clear');
+  let searchDebounce = null;
+  let composing = false;
+
   const runSearch = () => {
+    clearTimeout(searchDebounce);
     discoverState.query = (queryInput ? queryInput.value : '').trim();
     discoverState.page = 1;
     performDiscoverSearch();
   };
+  const syncClear = () => {
+    if (clearBtn && queryInput) clearBtn.classList.toggle('hidden', !queryInput.value);
+  };
 
   if (searchBtn) searchBtn.addEventListener('click', runSearch);
-  if (queryInput) queryInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(); });
+  if (queryInput) {
+    // Auto-search once the user pauses typing. Enter / Go still search
+    // instantly, and an unchanged query never re-fires.
+    queryInput.addEventListener('input', () => {
+      syncClear();
+      clearTimeout(searchDebounce);
+      if (composing) { setDiscoverSearchStatus('typing', 'Waiting for you to stop typing'); return; }
+      if (queryInput.value.trim() === (discoverState.query || '')) {
+        setDiscoverSearchStatus(queryInput.value.trim() ? 'done' : 'idle', queryInput.value.trim() ? 'Up to date' : discoverIdleStatusText());
+        return;
+      }
+      setDiscoverSearchStatus('typing', 'Waiting for you to stop typing');
+      searchDebounce = setTimeout(() => {
+        if (queryInput.value.trim() === (discoverState.query || '')) return;
+        runSearch();
+      }, 940);
+    });
+    queryInput.addEventListener('compositionstart', () => { composing = true; });
+    queryInput.addEventListener('compositionend', () => {
+      composing = false;
+      queryInput.dispatchEvent(new Event('input'));
+    });
+    queryInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') runSearch();
+      else if (e.key === 'Escape' && queryInput.value) {
+        queryInput.value = '';
+        syncClear();
+        runSearch();
+      }
+    });
+    syncClear();
+    setDiscoverSearchStatus('idle', discoverIdleStatusText());
+  }
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      if (!queryInput) return;
+      queryInput.value = '';
+      syncClear();
+      queryInput.focus();
+      if ((discoverState.query || '') !== '') runSearch();
+      else setDiscoverSearchStatus('idle', discoverIdleStatusText());
+    });
+  }
 
   if (targetSelect) {
     targetSelect.addEventListener('change', (e) => {
