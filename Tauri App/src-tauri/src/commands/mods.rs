@@ -148,7 +148,7 @@ pub async fn toggle_mod(path: String) -> Result<ModInfo, String> {
     };
 
     std::fs::rename(&src, &dst)
-        .map_err(|e| format!("Failed to toggle: {e}"))?;
+        .map_err(|e| fs_error_message("enable/disable", &file_name, &e))?;
 
     let new_name = dst.file_name().unwrap_or_default().to_string_lossy().to_string();
     Ok(read_mod_metadata(&dst, &new_name, enabled))
@@ -400,9 +400,25 @@ fn read_pack_metadata(path: &PathBuf, file_name: &str, enabled: bool, kind: &str
 pub async fn delete_mod(path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
     if p.exists() {
-        std::fs::remove_file(&p).map_err(|e| format!("Failed to delete mod: {e}"))?;
+        let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
+        std::fs::remove_file(&p).map_err(|e| fs_error_message("delete", &name, &e))?;
     }
     Ok(())
+}
+
+/// Turns a filesystem error into a message a player can act on. On Windows a
+/// jar that Minecraft has loaded is locked: deleting/renaming it fails with
+/// "Access is denied" (5) or a sharing violation (32/33).
+fn fs_error_message(action: &str, name: &str, e: &std::io::Error) -> String {
+    let locked = e.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
+    if locked {
+        format!(
+            "Can't {action} \"{name}\": access denied. The file is probably in use \u{2014} please quit the game (and close anything else using it) and try again."
+        )
+    } else {
+        format!("Can't {action} \"{name}\": {e}")
+    }
 }
 
 // ── Screenshots ──────────────────────────────────────────────────────────

@@ -16,7 +16,41 @@ const USER_AGENT: &str = "ZeroLauncher/1.0 (discover-tab)";
 // "failed to lookup address information" (firewall/AV interception, VPN
 // split-tunnel DNS, IPv6-only misconfiguration, etc.) even though the OS
 // itself can resolve the name fine for other apps.
+static FORCE_API_FAILURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn api_failure_forced() -> bool {
+    FORCE_API_FAILURE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[tauri::command]
+pub fn set_api_failure_test(enabled: bool) {
+    FORCE_API_FAILURE.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn get_api_failure_test() -> bool {
+    api_failure_forced()
+}
+
+fn broken_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .proxy(reqwest::Proxy::all("http://127.0.0.1:9").expect("static proxy url"))
+            .connect_timeout(Duration::from_secs(2))
+            .build()
+            .expect("test client")
+    })
+}
+
 fn modrinth_client() -> &'static reqwest::Client {
+    if api_failure_forced() {
+        return broken_client();
+    }
+    real_modrinth_client()
+}
+
+fn real_modrinth_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -29,6 +63,13 @@ fn modrinth_client() -> &'static reqwest::Client {
 }
 
 fn curseforge_client() -> &'static reqwest::Client {
+    if api_failure_forced() {
+        return broken_client();
+    }
+    real_curseforge_client()
+}
+
+fn real_curseforge_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
@@ -606,7 +647,7 @@ fn describe_net_error(e: &reqwest::Error) -> String {
 
 async fn ping_modrinth() -> ApiServiceStatus {
     let started = std::time::Instant::now();
-    let mut req = modrinth_client()
+    let mut req = real_modrinth_client()
         .get("https://api.modrinth.com/")
         .timeout(Duration::from_secs(8));
     if let Some(token) = crate::config::modrinth_token() {
@@ -643,7 +684,7 @@ async fn ping_curseforge() -> ApiServiceStatus {
         };
     }
     let started = std::time::Instant::now();
-    let res = curseforge_client()
+    let res = real_curseforge_client()
         .get(format!("{CURSEFORGE_API}/games/432"))
         .header("x-api-key", key)
         .timeout(Duration::from_secs(8))

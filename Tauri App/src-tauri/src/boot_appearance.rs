@@ -18,6 +18,7 @@ use crate::models::LauncherSettings;
 pub struct BootAppearance {
     pub accent: String,
     pub animation: String,
+    pub background_style: String,
 }
 
 /// Same folder `.setup()` uses for all launcher data.
@@ -46,6 +47,7 @@ pub fn get() -> BootAppearance {
     BootAppearance {
         accent: saved_value("accent_color", &d.accent_color),
         animation: saved_value("background_animation_style", &d.background_animation_style),
+        background_style: saved_value("background_style", &d.background_style),
     }
 }
 

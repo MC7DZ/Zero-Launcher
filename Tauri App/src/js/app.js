@@ -555,7 +555,9 @@ const api = {
   getSystemInfo: () => invoke('get_system_info'),
   checkForUpdate: () => invoke('check_for_update'),
   downloadUpdate: (url) => invoke('download_update', { url }),
-  installUpdate: (downloadedPath, relaunch) => invoke('install_update', { downloadedPath, relaunch }),
+  installUpdate: (downloadedPath, version) => invoke('install_update', { downloadedPath, version }),
+  stagedUpdate: () => invoke('staged_update'),
+  restartIntoUpdate: () => invoke('restart_into_update'),
   openCurrentExeFolder: () => invoke('open_current_exe_folder'),
   getAvailableVersions: () => invoke('get_available_versions'),
   getCachedVersions: () => invoke('get_cached_versions'),
@@ -3133,6 +3135,7 @@ function initDownloadWidget() {
   }
 
   dlWidgetGeneric = {
+    busy: () => Array.from(cards.values()).some((c) => c.status === 'downloading' || c.status === 'paused'),
     begin: beginGenericDownload,
     update: updateGenericDownload,
     end: endGenericDownload,
@@ -13190,6 +13193,21 @@ const DISCOVER_API_STATE_LABELS = {
   down: 'Unreachable',
 };
 
+const DAE_ICON_ALERT = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5l9.5 16.5h-19L12 3.5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.1" fill="currentColor"/></svg>';
+const DAE_ICON_RETRY = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v4.5h-4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const DAE_ICON_PULSE = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// Turn a raw backend error into a short human headline (raw text stays in the details toggle).
+function discoverFriendlyError(raw) {
+  const m = String(raw || '').toLowerCase();
+  if (/429|rate.?limit|too many/.test(m)) return { title: 'Rate limited', hint: 'The service is asking us to slow down. Wait a moment and try again.' };
+  if (/401|403|api key|unauthor|forbidden/.test(m)) return { title: 'Access denied', hint: 'The API rejected the request. Check the API key in Settings.' };
+  if (/timed? ?out|timeout/.test(m)) return { title: 'Request timed out', hint: 'The service took too long to respond.' };
+  if (/5\d\d|bad gateway|unavailable|server error/.test(m)) return { title: 'Service having problems', hint: 'The service returned a server error. It is usually temporary.' };
+  if (/dns|connect|network|offline|resolve|unreachable|error sending request/.test(m)) return { title: "Can't reach the server", hint: 'Check your internet connection, firewall or VPN.' };
+  return { title: 'Search failed', hint: 'Something went wrong while contacting the mod platform.' };
+}
+
 function discoverApiStatusRowsHtml(services) {
   return services.map((svc) => {
     const state = DISCOVER_API_STATE_LABELS[svc.state] ? svc.state : 'down';
@@ -13208,40 +13226,68 @@ function discoverApiStatusRowsHtml(services) {
   }).join('');
 }
 
-// Shown in place of the results grid when a search fails: the error itself,
+const DAE_CHECKING_HTML = '<div class="dae-checking"><span class="mini-spinner"></span>Checking API status…</div>';
+
+// Shown in place of the results grid when a search fails: a clear error card,
 // plus a live Modrinth / CurseForge API status so it's obvious which side is
 // the problem.
 function renderDiscoverSearchError(grid, message, generation) {
+  const friendly = discoverFriendlyError(message);
+  const raw = String(message || '').replace(/^Error:\s*/, '').trim();
   grid.innerHTML = `
     <div class="empty-state discover-api-error">
-      <div class="dae-title">Search failed</div>
-      <div class="dae-message">${discoverEscape(message)}</div>
-      <div class="dae-status-list" id="discover-api-status-list">
-        <div class="dae-checking">Checking API status…</div>
-      </div>
-      <div class="dae-actions">
-        <button type="button" class="dae-btn" id="discover-api-retry">Retry search</button>
-        <button type="button" class="dae-btn dae-btn-ghost" id="discover-api-recheck">Recheck status</button>
+      <div class="dae-card">
+        <div class="dae-head">
+          <span class="dae-head-icon">${DAE_ICON_ALERT}</span>
+          <div class="dae-head-text">
+            <div class="dae-title">${discoverEscape(friendly.title)}</div>
+            <div class="dae-hint">${discoverEscape(friendly.hint)}</div>
+          </div>
+        </div>
+        ${raw ? `<details class="dae-details"><summary>Technical details</summary><pre class="dae-message">${discoverEscape(raw)}</pre></details>` : ''}
+        <div class="dae-section">
+          <div class="dae-section-head">
+            <span class="dae-section-title">${DAE_ICON_PULSE}Service status</span>
+            <span class="dae-summary" id="discover-api-summary" data-tone="idle"></span>
+          </div>
+          <div class="dae-status-list" id="discover-api-status-list">${DAE_CHECKING_HTML}</div>
+        </div>
+        <div class="dae-actions">
+          <button type="button" class="dae-btn dae-btn-primary" id="discover-api-retry">${DAE_ICON_RETRY}Retry search</button>
+          <button type="button" class="dae-btn dae-btn-ghost" id="discover-api-recheck">Recheck status</button>
+        </div>
       </div>
     </div>`;
 
   const list = grid.querySelector('#discover-api-status-list');
+  const summary = grid.querySelector('#discover-api-summary');
+  const recheck = grid.querySelector('#discover-api-recheck');
   const loadStatus = async () => {
-    if (list) list.innerHTML = '<div class="dae-checking">Checking API status…</div>';
+    if (list) list.innerHTML = DAE_CHECKING_HTML;
+    if (summary) { summary.dataset.tone = 'idle'; summary.textContent = ''; }
+    if (recheck) recheck.disabled = true;
     try {
-      const services = await api.discoverApiStatus();
+      const services = (await api.discoverApiStatus()) || [];
       // Ignore if a newer search replaced this panel in the meantime.
       if (generation !== discoverSearchGeneration || !list.isConnected) return;
-      list.innerHTML = discoverApiStatusRowsHtml(services || []);
+      list.innerHTML = discoverApiStatusRowsHtml(services);
+      if (summary && services.length) {
+        const total = services.length;
+        const ok = services.filter((s) => s.state === 'online').length;
+        summary.dataset.tone = ok === total ? 'ok' : ok === 0 ? 'bad' : 'warn';
+        summary.textContent = ok === total ? 'All operational' : `${ok} of ${total} operational`;
+      }
     } catch (err) {
       if (!list.isConnected) return;
-      list.innerHTML = `<div class="dae-checking">Couldn't check API status: ${discoverEscape(String(err))}</div>`;
+      list.innerHTML = `<div class="dae-checking dae-checking-error">Couldn't check API status: ${discoverEscape(String(err))}</div>`;
+    } finally {
+      if (recheck && recheck.isConnected) recheck.disabled = false;
     }
   };
   loadStatus();
 
   grid.querySelector('#discover-api-retry')?.addEventListener('click', () => performDiscoverSearch());
-  grid.querySelector('#discover-api-recheck')?.addEventListener('click', loadStatus);
+  recheck?.addEventListener('click', loadStatus);
 }
 
 function renderDiscoverResults(hits) {
@@ -20876,7 +20922,7 @@ function setStartupSplashProgress(percent, message) {
     const accent = currentAccentColor();
     // Keeps the per-animation splash (and its cache for the next launch) in
     // sync with the real settings: accent + background animation type.
-    if (window.__zlSplashLook) window.__zlSplashLook(settings.background_animation_style || 'Build Plate', accent);
+    if (window.__zlSplashLook) window.__zlSplashLook(settings.background_animation_style || 'Build Plate', accent, settings.background_style || 'Default');
     else {
       document.getElementById('startup-splash-screen')?.style.setProperty('--sl-accent', accent);
       try { localStorage.setItem('zl-accent', accent); } catch (_) {}
@@ -21220,14 +21266,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════════════════
-// AUTO-UPDATE CONSENT PROMPT
-//
-// Shown on startup only while "Auto Check For Launcher Updates" (off by
-// default) hasn't been turned on and the user hasn't ticked "don't ask
-// again". Allow turns the setting on; Deny leaves it off — either way,
-// checking "don't ask me again" stops the prompt from coming back.
-// ═══════════════════════════════════════════════════════════════════════
 function initUpdateConsentPrompt() {
   if (!settings) return;
   if (settings.auto_check_launcher_updates === true) return;
@@ -21241,14 +21279,12 @@ function initUpdateConsentPrompt() {
   const overlay = document.getElementById('update-consent-overlay');
   if (!overlay) return;
 
-  const dontAskEl = document.getElementById('update-consent-dont-ask');
   const denyBtn = document.getElementById('btn-update-consent-deny');
   const allowBtn = document.getElementById('btn-update-consent-allow');
 
   const respond = async (allow) => {
-    const dontAskAgain = !!(dontAskEl && dontAskEl.checked);
     settings.auto_check_launcher_updates = allow;
-    if (dontAskAgain) settings.update_prompt_dont_ask_again = true;
+    settings.update_prompt_dont_ask_again = true;
     const elToggle = document.getElementById('setting-auto-check-launcher-updates');
     if (elToggle) elToggle.checked = allow;
     overlay.classList.add('hidden');
@@ -21277,255 +21313,98 @@ function initUpdateConsentPrompt() {
 // ═══════════════════════════════════════════════════════════════════════
 // AUTO-UPDATE
 //
-// On startup, silently asks the backend to check the update manifest (see
-// commands/updater.rs for the manifest format and where to point it at
-// your repo). If a newer version is out, shows a "new version available"
-// prompt; on "Yes" it downloads the OS-appropriate file (with a progress
-// bar) and asks the backend to install it, which replaces the running
-// exe/AppImage and relaunches the app.
 // ═══════════════════════════════════════════════════════════════════════
+
+const UPDATE_IDLE_MS = 60000;
 
 function initAutoUpdate() {
   if (!api.checkForUpdate) return;
 
-  const overlay = document.getElementById('update-available-overlay');
-  if (!overlay) return;
+  let busy = false; // asking or downloading
+  let restartTimer = null;
+  let lastInput = Date.now();
+  ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((type) => {
+    window.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+  });
 
-  const promptView = document.getElementById('update-prompt-view');
-  const progressView = document.getElementById('update-progress-view');
-  const readyView = document.getElementById('update-ready-view');
-  const progressBar = document.getElementById('update-progress-bar');
-  const progressPct = document.getElementById('update-progress-pct');
-  const progressLabel = document.getElementById('update-progress-label');
-  const readyCountdown = document.getElementById('update-ready-countdown');
-  const readyOkayBtn = document.getElementById('btn-update-ready-okay');
-  const readyReopenBtn = document.getElementById('btn-update-ready-reopen');
-  const closeBtn = document.getElementById('btn-close-update-overlay');
-  const noBtn = document.getElementById('btn-update-no');
-  const yesBtn = document.getElementById('btn-update-yes');
-  const relaunchToggle = document.getElementById('setting-update-relaunch');
-  const virusTotalLink = document.getElementById('link-virustotal');
-  const openFolderBtn = document.getElementById('btn-open-update-folder');
-  const copyLinkBtn = document.getElementById('btn-copy-update-link');
-
-  // Off by default — installing without relaunching lets people finish
-  // whatever they're doing (or scan the freshly-swapped file) before the
-  // new version actually starts.
-  if (relaunchToggle) relaunchToggle.checked = false;
-
-  const close = () => {
-    overlay.classList.add('hidden');
-    clearReadyCountdown();
-  };
-  closeBtn.addEventListener('click', close);
-  noBtn.addEventListener('click', close);
-
-  if (virusTotalLink) {
-    virusTotalLink.addEventListener('click', async (e) => {
-      e.preventDefault();
-      const url = virusTotalLink.dataset.url;
-      if (window.__TAURI__ && window.__TAURI__.shell && window.__TAURI__.shell.open) {
-        await window.__TAURI__.shell.open(url);
-      } else {
-        window.open(url, '_blank');
-      }
-    });
-  }
-
-  if (openFolderBtn) {
-    openFolderBtn.addEventListener('click', async () => {
+  const restartWhenIdle = () => {
+    if (restartTimer) return;
+    restartTimer = setInterval(async () => {
+      if (Date.now() - lastInput < UPDATE_IDLE_MS) return;
+      if (javaInstallInProgress || launchVerifyInProgress || activeDownloadInProgress) return;
+      if (dlWidgetGeneric && dlWidgetGeneric.busy()) return;
       try {
-        await api.openCurrentExeFolder();
+        const instances = await api.getRunningInstances();
+        if (instances.some((i) => i.running)) return;
+        if (Date.now() - lastInput < UPDATE_IDLE_MS) return;
+        clearInterval(restartTimer);
+        await api.restartIntoUpdate();
       } catch (e) {
-        showToast('Failed to open folder: ' + e, 'error');
+        console.error('Restart for update failed:', e);
       }
-    });
-  }
+    }, 5000);
+  };
 
-  if (copyLinkBtn) {
-    copyLinkBtn.addEventListener('click', async () => {
-      const url = pendingUpdate && pendingUpdate.url;
-      if (!url) {
-        showToast('No download link available yet', 'error');
+  const download = async (update) => {
+    const id = genDlId('launcher-update');
+    const title = `Zero Launcher v${update.version}`;
+    if (dlWidgetGeneric) {
+      dlWidgetGeneric.begin(id, title, 'Downloading update…', { determinate: true, noCancel: true });
+    }
+    let unlisten = null;
+    try {
+      let last = { bytes: null, time: Date.now() };
+      unlisten = await listen('update-download-progress', (event) => {
+        const { downloaded_bytes: done, total_bytes: total } = event.payload || {};
+        const now = Date.now();
+        const speed = last.bytes === null ? 0 : (done - last.bytes) / Math.max(0.001, (now - last.time) / 1000);
+        if (last.bytes === null || now - last.time > 500) last = { bytes: done, time: now };
+        else return;
+        if (dlWidgetGeneric) {
+          dlWidgetGeneric.update(id, null, undefined, total ? (done / total) * 100 : null, {
+            downloaded: fmtBytes(done),
+            speed: fmtSpeed(speed),
+            eta: total && speed > 0 ? fmtEta((total - done) / speed) : '—',
+          });
+        }
+      });
+      const path = await api.downloadUpdate(update.url);
+      await api.installUpdate(path, update.version);
+      if (dlWidgetGeneric) dlWidgetGeneric.end(id, true, 'Update ready');
+      showToast('The launcher will restart by itself when you are idle.', 'success', 'Update ready');
+      restartWhenIdle();
+    } catch (e) {
+      console.error('Update failed:', e);
+      if (dlWidgetGeneric) dlWidgetGeneric.end(id, false, 'Update failed');
+      showToast(`Update failed: ${e}. Check for updates again to resume.`, 'error');
+    } finally {
+      if (unlisten) unlisten();
+    }
+  };
+
+  window.__ZL_showUpdatePrompt = async (update) => {
+    if (busy) return;
+    busy = true;
+    try {
+      if (await api.stagedUpdate()) {
+        showToast('The update is already downloaded and will apply on restart.', 'info');
+        restartWhenIdle();
         return;
       }
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast('Download link copied', 'success');
-      } catch (e) {
-        showToast('Failed to copy link: ' + e, 'error');
-      }
-    });
-  }
-
-  let pendingUpdate = null;
-  let unlistenProgress = null;
-  let downloadedUpdatePath = null;
-  let readyCountdownTimer = null;
-
-  const showUpdatePrompt = (update) => {
-    pendingUpdate = update;
-    document.getElementById('update-version-text').textContent = `v${update.version}`;
-    document.getElementById('update-size-text').textContent =
-      update.size_mb ? `${update.size_mb.toFixed(1)} MB` : 'size unknown';
-    // "What's new" section — only shown when the manifest actually gave us
-    // changelog bullets for this version; otherwise the prompt looks the
-    // same as before (just version + size + actions).
-    const changelogEl = document.getElementById('update-changelog');
-    const changelogList = document.getElementById('update-changelog-list');
-    const groups = Array.isArray(update.changelogs)
-      ? update.changelogs
-          .map((g) => ({ version: g.version, notes: (g.notes || []).filter(Boolean) }))
-          .filter((g) => g.notes.length)
-      : [];
-    const legacyNotes = Array.isArray(update.changelog) ? update.changelog.filter(Boolean) : [];
-    changelogList.innerHTML = '';
-    if (groups.length) {
-      // One block per missed version, newest first:
-      //   ChangeLogs for 2.2.10:
-      //   * note
-      groups.forEach((g) => {
-        const head = document.createElement('li');
-        head.className = 'update-changelog-version';
-        head.textContent = `ChangeLogs for ${g.version}:`;
-        changelogList.appendChild(head);
-        g.notes.forEach((note) => {
-          const li = document.createElement('li');
-          li.textContent = note;
-          changelogList.appendChild(li);
-        });
+      const size = update.size_mb ? ` (${update.size_mb.toFixed(1)} MB)` : '';
+      const yes = await showConfirmDialog({
+        type: 'warning',
+        title: 'Update Available',
+        message: `There is an update: v${update.version}${size}. Do you want to download it?`,
+        confirmText: 'Download',
       });
-      changelogEl.classList.remove('hidden');
-    } else if (legacyNotes.length) {
-      legacyNotes.forEach((note) => {
-        const li = document.createElement('li');
-        li.textContent = note;
-        changelogList.appendChild(li);
-      });
-      changelogEl.classList.remove('hidden');
-    } else {
-      changelogEl.classList.add('hidden');
-    }
-    promptView.classList.remove('hidden');
-    progressView.classList.add('hidden');
-    readyView.classList.add('hidden');
-    closeBtn.style.visibility = 'visible';
-    overlay.classList.remove('hidden');
-  };
-  window.__ZL_showUpdatePrompt = showUpdatePrompt;
-
-  const clearReadyCountdown = () => {
-    if (readyCountdownTimer) { clearInterval(readyCountdownTimer); readyCountdownTimer = null; }
-  };
-
-  // Actually performs the swap (and optional restart) via the backend.
-  // Called either automatically (relaunch toggle on, after the 5s window)
-  // or manually from the ready view's buttons.
-  const doInstall = async (relaunch) => {
-    clearReadyCountdown();
-    readyOkayBtn.disabled = true;
-    readyReopenBtn.disabled = true;
-    readyCountdown.classList.remove('hidden');
-    readyCountdown.textContent = relaunch ? 'Reopening…' : 'Installing…';
-    try {
-      await api.installUpdate(downloadedUpdatePath, relaunch);
-      // Only reached when relaunch was off and the platform didn't need to
-      // exit to finish the swap (Linux/macOS).
-      readyCountdown.textContent = 'Update installed — restart the app to use the new version.';
-      readyOkayBtn.disabled = false;
-      readyOkayBtn.textContent = 'Close';
-      readyReopenBtn.classList.add('hidden');
-    } catch (e) {
-      console.error('Update install failed:', e);
-      readyCountdown.textContent = `Update failed: ${e}`;
-      readyOkayBtn.disabled = false;
-      readyReopenBtn.disabled = false;
+      if (yes) await download(update);
+    } finally {
+      busy = false;
     }
   };
 
-  // Shown right after the download finishes. If "relaunch automatically"
-  // is on, this counts down 5 seconds and then installs + restarts on its
-  // own (Reopen Now still lets them skip the wait). If it's off, the
-  // window just sits there until they click Okay (install, stay on the
-  // old code until they restart it themselves) or Reopen Now (install and
-  // restart immediately).
-  const showUpdateReady = (relaunch) => {
-    progressView.classList.add('hidden');
-    readyView.classList.remove('hidden');
-    closeBtn.style.visibility = 'hidden';
-    readyOkayBtn.disabled = false;
-    readyReopenBtn.disabled = false;
-    readyReopenBtn.classList.remove('hidden');
-    readyOkayBtn.textContent = 'Okay';
-
-    if (relaunch) {
-      let secondsLeft = 5;
-      readyCountdown.classList.remove('hidden');
-      readyCountdown.textContent = `Reopening automatically in ${secondsLeft}s…`;
-      readyOkayBtn.classList.add('hidden');
-      clearReadyCountdown();
-      readyCountdownTimer = setInterval(() => {
-        secondsLeft -= 1;
-        if (secondsLeft <= 0) {
-          clearReadyCountdown();
-          doInstall(true);
-          return;
-        }
-        readyCountdown.textContent = `Reopening automatically in ${secondsLeft}s…`;
-      }, 1000);
-    } else {
-      readyCountdown.classList.add('hidden');
-      readyOkayBtn.classList.remove('hidden');
-    }
-  };
-
-  readyOkayBtn.addEventListener('click', () => {
-    if (readyOkayBtn.textContent === 'Close') {
-      close();
-      return;
-    }
-    doInstall(false);
-  });
-  readyReopenBtn.addEventListener('click', () => doInstall(true));
-
-  yesBtn.addEventListener('click', async () => {
-    if (!pendingUpdate) return;
-    promptView.classList.add('hidden');
-    progressView.classList.remove('hidden');
-    progressBar.style.width = '0%';
-    progressPct.textContent = '0%';
-    progressLabel.textContent = 'Downloading update…';
-    closeBtn.style.visibility = 'hidden';
-
-    try {
-      unlistenProgress = await listen('update-download-progress', (event) => {
-        const { downloaded_bytes, total_bytes } = event.payload || {};
-        if (total_bytes) {
-          const pct = Math.min(100, Math.round((downloaded_bytes / total_bytes) * 100));
-          progressBar.style.width = `${pct}%`;
-          progressPct.textContent = `${pct}%`;
-        } else {
-          // No content-length header — show bytes downloaded instead of a %.
-          progressPct.textContent = `${(downloaded_bytes / 1048576).toFixed(1)} MB`;
-        }
-      });
-
-      downloadedUpdatePath = await api.downloadUpdate(pendingUpdate.url);
-
-      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
-
-      const relaunch = !!(relaunchToggle && relaunchToggle.checked);
-      showUpdateReady(relaunch);
-    } catch (e) {
-      console.error('Update download failed:', e);
-      // The backend keeps whatever was already downloaded and resumes from
-      // there next time, so closing this and trying again (from the prompt
-      // or Settings → Check for updates) doesn't restart from 0.
-      progressLabel.textContent = `Update failed: ${e} — your progress was saved, try again and it'll resume.`;
-      closeBtn.style.visibility = 'visible';
-      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
-    }
-  });
+  api.stagedUpdate().then((v) => { if (v) restartWhenIdle(); }).catch(() => {});
 }
 
 function updateAboutSystemInfo() {
@@ -21623,8 +21502,43 @@ function initAboutExtras() {
   }
 }
 
+function initApiFailureTest() {
+  const btn = document.getElementById('btn-api-failure-test');
+  const out = document.getElementById('api-failure-status');
+  if (!btn || !out) return;
+
+  const render = async (on) => {
+    btn.textContent = on ? 'Stop API failure test' : 'Start API failure test';
+    out.textContent = 'Checking…';
+    try {
+      const list = await invoke('discover_api_status');
+      const lines = list.map((s) => `${s.name}: ${s.state.toUpperCase()} (${s.detail})`);
+      if (on) lines.unshift('Failure test is ON: the launcher is being made to fail.', 'Real status:');
+      out.textContent = lines.join('\n');
+    } catch (e) {
+      out.textContent = `Status check failed: ${e}`;
+    }
+  };
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const on = !(await invoke('get_api_failure_test'));
+      await invoke('set_api_failure_test', { enabled: on });
+      await render(on);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  invoke('get_api_failure_test').then((on) => {
+    if (on) render(true);
+  }).catch(() => {});
+}
+
 function initUpdateChecker() {
   initAboutExtras();
+  initApiFailureTest();
   // Check on startup if enabled in settings
   if (settings && settings.auto_check_launcher_updates === true) {
     api.checkForUpdate()
@@ -22339,17 +22253,15 @@ function initCustomContextMenu() {
         const targetInstance = getModsTargetInstance();
         const dir = (targetInstance ? (targetInstance.directory || settings.game_directory) : (settings ? settings.game_directory : ''));
         
-        // Remove from DOM immediately
-        modCard.remove();
-        updateModsCount();
-        updateDeleteSelectedState();
-        showToast('Mod deleted', 'success');
-
         try {
           await api.deleteMod(dir, modPath);
+          modCard.remove();
+          updateModsCount();
+          updateDeleteSelectedState();
+          showToast('Mod deleted', 'success');
         } catch (e) {
-          showToast('Failed to delete mod: ' + e, 'error');
-          loadMods();
+          // Backend message already explains locked files (e.g. game running).
+          showToast(String(e), 'error');
         }
       }, { isDanger: true });
     } else if (discoverCard) {

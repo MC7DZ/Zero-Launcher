@@ -55,8 +55,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::path::PathBuf;
-use tauri::{AppHandle, Emitter, State};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::logger;
 use crate::network;
@@ -343,7 +344,13 @@ pub async fn download_update(
     // of re-downloading bytes we already have — the main thing that helps
     // on slow/unstable connections, where restarting from zero on every
     // interruption can mean the download never finishes.
-    let part_path = updates_dir.join(format!("{file_name}.part"));
+    let url_key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        url.hash(&mut h);
+        h.finish()
+    };
+    let part_path = updates_dir.join(format!("{file_name}.{url_key:x}.part"));
 
     let already_have: u64 = std::fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
 
@@ -600,178 +607,135 @@ pub fn open_current_exe_folder(app: AppHandle, state: State<'_, AppState>) -> Re
     crate::commands::open_folder_in_file_manager(dir)
 }
 
-/// Replace the currently-running executable/AppImage with the downloaded
-/// update. `relaunch` controls whether the app starts itself back up
-/// afterwards — this is the "Relaunch after update installs" toggle in the
-/// update window, off by default. Note that on Windows the running process
-/// always has to exit for the file swap to happen (Windows won't let you
-/// overwrite a running .exe), so `relaunch: false` there still closes the
-/// app — it just skips the "start it back up" step. On Linux the file can
-/// be swapped while still running, so with `relaunch: false` the app simply
-/// keeps running on the old code in memory and returns normally; the new
-/// version takes effect next time it's launched.
+struct Staged {
+    exe: PathBuf,
+    version: String,
+    pending: Option<PathBuf>,
+}
+
+static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
+
+const MARKER: &str = "pending-update.txt";
+
+pub fn update_is_staged() -> bool {
+    STAGED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+}
+
+#[tauri::command]
+pub fn staged_update() -> Option<String> {
+    STAGED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|s| s.version.clone())
+}
+
+fn running_exe() -> Result<PathBuf, String> {
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok())
+        .ok_or_else(|| "Failed to locate the running executable.".to_string())
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+pub fn cleanup_old_executable() {
+    if let Ok(exe) = running_exe() {
+        let _ = std::fs::remove_file(with_suffix(&exe, ".old"));
+    }
+}
+
+fn replace_executable(downloaded: &Path, exe: &Path) -> Result<(), String> {
+    let new = with_suffix(exe, ".new");
+    let old = with_suffix(exe, ".old");
+    std::fs::copy(downloaded, &new).map_err(|e| format!("Failed to copy update: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("Failed to make update executable: {e}"))?;
+    }
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old).map_err(|e| format!("Failed to move old version aside: {e}"))?;
+    if let Err(e) = std::fs::rename(&new, exe) {
+        let _ = std::fs::rename(&old, exe);
+        return Err(format!("Failed to put new version in place: {e}"));
+    }
+    let _ = std::fs::remove_file(downloaded);
+    Ok(())
+}
+
+pub fn apply_pending_update(app: &AppHandle) {
+    let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(s) = staged.as_mut() else { return };
+    let Some(downloaded) = s.pending.take() else { return };
+    let state = app.state::<AppState>();
+    let _ = std::fs::remove_file(state.data_dir.join("updates").join(MARKER));
+    match replace_executable(&downloaded, &s.exe) {
+        Ok(()) => logger::info(app, &state, LOG_SOURCE, &format!("Update {} installed", s.version)),
+        Err(e) => logger::error(app, &state, LOG_SOURCE, &format!("Install failed: {e}")),
+    }
+}
+
+pub fn apply_leftover_update(app: &AppHandle, data_dir: &Path) {
+    let marker = data_dir.join("updates").join(MARKER);
+    let Ok(text) = std::fs::read_to_string(&marker) else { return };
+    let _ = std::fs::remove_file(&marker);
+    let Some((version, path)) = text.split_once('\n') else { return };
+    let Ok(exe) = running_exe() else { return };
+    if !version_is_newer(version, env!("CARGO_PKG_VERSION"))
+        || replace_executable(Path::new(path), &exe).is_err()
+    {
+        return;
+    }
+    tauri_plugin_single_instance::destroy(app);
+    if std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn().is_ok() {
+        std::process::exit(0);
+    }
+}
+
 #[tauri::command]
 pub fn install_update(
     app: AppHandle,
     state: State<'_, AppState>,
     downloaded_path: String,
-    relaunch: bool,
+    version: String,
 ) -> Result<(), String> {
-    let downloaded_path = PathBuf::from(downloaded_path);
-    logger::info(
-        &app,
-        &state,
-        LOG_SOURCE,
-        &format!(
-            "Installing update from {} (relaunch={relaunch})",
-            downloaded_path.display()
-        ),
-    );
-    if !downloaded_path.is_file() {
-        let msg = "Downloaded update file is missing.".to_string();
-        logger::error(&app, &state, LOG_SOURCE, &msg);
-        return Err(msg);
+    let downloaded = PathBuf::from(downloaded_path);
+    if !downloaded.is_file() {
+        return Err("Downloaded update file is missing.".to_string());
     }
-
-    #[cfg(target_os = "windows")]
-    let result = install_update_windows(&app, &state, &downloaded_path, relaunch);
-    #[cfg(not(target_os = "windows"))]
-    let result = install_update_linux(&app, &state, &downloaded_path, relaunch);
-
-    if let Err(ref e) = result {
-        logger::error(&app, &state, LOG_SOURCE, &format!("Install failed: {e}"));
-    }
-    result
-}
-
-/// Windows can't overwrite a running .exe, so a tiny helper batch script is
-/// spawned (detached from us) that waits a moment for this process to fully
-/// exit, moves the downloaded file over the current exe, optionally
-/// relaunches it, then deletes itself. We exit right after spawning it
-/// either way, since the move can't happen until we're gone.
-#[cfg(target_os = "windows")]
-fn install_update_windows(
-    app: &AppHandle,
-    state: &AppState,
-    downloaded_path: &std::path::Path,
-    relaunch: bool,
-) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-
-    let current_exe =
-        std::env::current_exe().map_err(|e| format!("Failed to locate running exe: {e}"))?;
-
-    let start_line = if relaunch {
-        format!("start \"\" \"{current}\"\r\n", current = current_exe.display())
+    let exe = running_exe()?;
+    let pending = if cfg!(target_os = "windows") {
+        let marker = state.data_dir.join("updates").join(MARKER);
+        std::fs::write(marker, format!("{version}\n{}", downloaded.display()))
+            .map_err(|e| format!("Failed to save pending update: {e}"))?;
+        Some(downloaded)
     } else {
-        String::new()
+        replace_executable(&downloaded, &exe).map_err(|e| {
+            logger::error(&app, &state, LOG_SOURCE, &e);
+            e
+        })?;
+        None
     };
-    let script_path = std::env::temp_dir().join("zerolauncher_update.bat");
-    let script = format!(
-        "@echo off\r\n\
-         timeout /t 2 /nobreak > NUL\r\n\
-         move /Y \"{new}\" \"{current}\"\r\n\
-         {start_line}\
-         del \"%~f0\"\r\n",
-        new = downloaded_path.display(),
-        current = current_exe.display(),
-        start_line = start_line,
-    );
-    std::fs::write(&script_path, script)
-        .map_err(|e| format!("Failed to write updater script: {e}"))?;
-
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-    std::process::Command::new("cmd")
-        .args(["/C", &script_path.to_string_lossy()])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("Failed to launch updater: {e}"))?;
-
-    logger::info(
-        app,
-        state,
-        LOG_SOURCE,
-        &format!(
-            "Handoff script spawned (script={}); exiting so it can swap the exe{}",
-            script_path.display(),
-            if relaunch { " and relaunch" } else { "" },
-        ),
-    );
-    std::process::exit(0);
+    logger::info(&app, &state, LOG_SOURCE, &format!("Update {version} ready"));
+    *STAGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Staged { exe, version, pending });
+    Ok(())
 }
 
-/// Linux (including AppImage) allows replacing a file that's currently
-/// executing — the running process keeps its old inode open until it
-/// exits, and the path just points at the new file from then on. So we can
-/// swap the file directly with no helper script, and don't have to exit
-/// unless the caller actually asked to relaunch.
-#[cfg(not(target_os = "windows"))]
-fn install_update_linux(
-    app: &AppHandle,
-    state: &AppState,
-    downloaded_path: &std::path::Path,
-    relaunch: bool,
-) -> Result<(), String> {
-    // Prefer $APPIMAGE (the real AppImage path) when running as an
-    // AppImage — `current_exe()` there resolves into the temporary
-    // squashfs mount, not the actual file on disk.
-    let current_exe = std::env::var_os("APPIMAGE")
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_exe().ok())
-        .ok_or_else(|| "Failed to locate the running executable.".to_string())?;
-
-    // `rename` is atomic and works even while the old file is running, but
-    // only within the same filesystem — fall back to copy+remove for the
-    // (rarer) case where the update was downloaded to a different device.
-    if std::fs::rename(downloaded_path, &current_exe).is_err() {
-        logger::debug(
-            app,
-            state,
-            LOG_SOURCE,
-            "Rename failed (likely cross-device); falling back to copy+remove",
-        );
-        std::fs::copy(downloaded_path, &current_exe)
-            .map_err(|e| format!("Failed to replace current executable: {e}"))?;
-        let _ = std::fs::remove_file(downloaded_path);
-    }
-    logger::info(
-        app,
-        state,
-        LOG_SOURCE,
-        &format!("Executable replaced in place: {}", current_exe.display()),
-    );
-
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(metadata) = std::fs::metadata(&current_exe) {
-        let mut perms = metadata.permissions();
-        perms.set_mode(0o755);
-        let _ = std::fs::set_permissions(&current_exe, perms);
-    }
-
-    if !relaunch {
-        // File is swapped; the currently-running process just keeps going
-        // on the old code until the user quits and starts it again.
-        logger::info(
-            app,
-            state,
-            LOG_SOURCE,
-            "Update installed; continuing on old code in memory until next launch (relaunch not requested)",
-        );
-        return Ok(());
-    }
-
-    #[allow(unused_mut)]
-    let mut relaunch_cmd = std::process::Command::new(&current_exe);
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        relaunch_cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    relaunch_cmd
+#[tauri::command]
+pub fn restart_into_update(app: AppHandle) -> Result<(), String> {
+    apply_pending_update(&app);
+    let exe = STAGED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|s| s.exe.clone())
+        .ok_or_else(|| "No update is waiting.".to_string())?;
+    tauri_plugin_single_instance::destroy(&app);
+    std::process::Command::new(exe)
         .spawn()
-        .map_err(|e| format!("Failed to relaunch after update: {e}"))?;
-
-    logger::info(app, state, LOG_SOURCE, "Relaunched with updated executable; exiting old process");
-    std::process::exit(0);
+        .map_err(|e| format!("Failed to restart: {e}"))?;
+    app.exit(0);
+    Ok(())
 }

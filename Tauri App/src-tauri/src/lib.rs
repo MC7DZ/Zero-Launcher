@@ -55,7 +55,8 @@ fn should_hide_to_tray(app_handle: &tauri::AppHandle) -> bool {
         .unwrap_or_else(|e| e.into_inner())
         .values()
         .any(|info| info.running);
-    settings.enable_system_tray
+    (running || !commands::updater::update_is_staged())
+        && settings.enable_system_tray
         && settings.on_launcher_close == "tray"
         && (running || settings.always_hide_to_tray)
 }
@@ -80,7 +81,8 @@ fn attach_main_window_handlers(app_handle: &tauri::AppHandle, window: &tauri::We
                     .unwrap_or_else(|e| e.into_inner())
                     .values()
                     .any(|info| info.running);
-                let should_hide = settings.enable_system_tray
+                let should_hide = (running || !commands::updater::update_is_staged())
+                    && settings.enable_system_tray
                     && settings.on_launcher_close == "tray"
                     && (running || settings.always_hide_to_tray);
                 let notify_tray = should_hide && !settings.tray_notification_shown;
@@ -383,6 +385,8 @@ pub fn run() {
 
             // Initialize app state with persistence in the platform data dir
             // Must run before AppState::new, which archives the previous latest.log.
+            commands::updater::cleanup_old_executable();
+            commands::updater::apply_leftover_update(app.handle(), &data_dir);
             crashlog::install_files(&data_dir);
             let state = AppState::new(data_dir.clone());
             // Shortcut launch (`--launch-instance`): the main window must NOT
@@ -540,6 +544,10 @@ pub fn run() {
             commands::updater::check_for_update,
             commands::updater::download_update,
             commands::updater::install_update,
+            commands::updater::staged_update,
+            commands::updater::restart_into_update,
+            commands::discover::set_api_failure_test,
+            commands::discover::get_api_failure_test,
             commands::updater::open_current_exe_folder,
             // Minecraft
             commands::minecraft::get_available_versions,
@@ -705,6 +713,9 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app_handle, event| {
             diagnostics::trace_run_event(app_handle, &event);
+            if matches!(event, tauri::RunEvent::Exit) {
+                commands::updater::apply_pending_update(app_handle);
+            }
             if let tauri::RunEvent::ExitRequested { api, code, .. } = &event {
                 // code is None when triggered by the last window closing,
                 // and Some(...) when triggered by an explicit app.exit(0)

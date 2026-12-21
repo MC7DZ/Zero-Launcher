@@ -1838,72 +1838,147 @@
 @media (max-width: 560px) { .discover-search-status .dss-text { display: none; } .discover-search-status { padding: 0 9px; } }
 
 
-/* ── Search failed: Modrinth / CurseForge API status ── */
+/* ── Search failed: error card + Modrinth / CurseForge API status ── */
 .discover-grid .empty-state.discover-api-error {
-  gap: 12px;
-  max-width: 460px;
+  /* Scales with window size/resolution: 1em = 11px .. 19px */
+  font-size: clamp(11px, calc(0.45vw + 0.55vh + 5px), 19px);
+  max-width: min(34.286em, 100%);
   margin: 0 auto;
   width: 100%;
+  padding: 2.4em 1em 2em;
+  justify-content: flex-start; /* don't centre: tall card used to overflow under the search bar */
+  align-self: start;
 }
-.discover-api-error .dae-title { font-size: 15px; font-weight: 600; color: var(--text); }
-.discover-api-error .dae-message {
-  font-size: 12px;
-  color: var(--danger);
-  text-align: center;
-  word-break: break-word;
-}
-.discover-api-error .dae-status-list {
+.discover-api-error .dae-card {
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-.discover-api-error .dae-checking { font-size: 12px; text-align: center; color: var(--text-muted); }
-.discover-api-error .dae-row {
-  --dae-color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 1.0em;
+  padding: 1.286em;
+  text-align: left;
   background: var(--panel);
   border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm);
+  border-radius: calc(1.0em * var(--rk, 1));
+  box-shadow: 0 0.571em 2.0em rgba(0, 0, 0, 0.25);
+}
+.discover-api-error .dae-head { display: flex; align-items: center; gap: 0.857em; }
+.discover-api-error .dae-head-icon {
+  flex-shrink: 0;
+  width: 2.857em; height: 2.857em;
+  display: grid; place-items: center;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: calc(0.786em * var(--rk, 1));
+}
+.discover-api-error .dae-head-icon svg { width: 1.429em; height: 1.429em; }
+.discover-api-error .dae-head-text { min-width: 0; }
+.discover-api-error .dae-title { font-size: 1.071em; font-weight: 600; color: var(--text); }
+.discover-api-error .dae-hint { font-size: 0.857em; color: var(--text-muted); margin-top: 0.143em; line-height: 1.4; }
+.discover-api-error .dae-details { font-size: 0.786em; color: var(--text-muted); }
+.discover-api-error .dae-details summary { cursor: pointer; user-select: none; width: fit-content; }
+.discover-api-error .dae-details summary:hover { color: var(--text); }
+.discover-api-error .dae-message {
+  margin: 0.571em 0 0;
+  padding: 0.571em 0.714em;
+  max-height: 7.857em;
+  overflow: auto;
+  font: 0.786em/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--danger);
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: calc(0.571em * var(--rk, 1));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.discover-api-error .dae-section {
+  display: flex; flex-direction: column; gap: 0.571em;
+  padding-top: 1.0em;
+  border-top: 1px solid var(--panel-border);
+}
+.discover-api-error .dae-section-head { display: flex; align-items: center; justify-content: space-between; gap: 0.571em; }
+.discover-api-error .dae-section-title {
+  display: inline-flex; align-items: center; gap: 0.429em;
+  font-size: 0.786em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text-muted);
+}
+.discover-api-error .dae-section-title svg { width: 0.929em; height: 0.929em; }
+.discover-api-error .dae-summary { font-size: 0.786em; font-weight: 600; padding: 0.143em 0.643em; border-radius: var(--radius-pill); }
+.discover-api-error .dae-summary:empty { display: none; }
+.discover-api-error .dae-summary[data-tone="ok"]   { color: #22c55e; background: rgba(34, 197, 94, 0.12); }
+.discover-api-error .dae-summary[data-tone="warn"] { color: #f59e0b; background: rgba(245, 158, 11, 0.12); }
+.discover-api-error .dae-summary[data-tone="bad"]  { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.discover-api-error .dae-status-list { display: flex; flex-direction: column; gap: 0.429em; width: 100%; }
+.discover-api-error .dae-checking {
+  display: flex; align-items: center; justify-content: center; gap: 0.571em;
+  padding: 1.0em 0;
+  font-size: 0.857em; color: var(--text-muted);
+}
+.discover-api-error .dae-checking-error { color: var(--danger); text-align: center; }
+.discover-api-error .dae-row {
+  --dae-color: var(--text-muted);
+  position: relative;
+  display: flex; align-items: center; gap: 0.714em;
+  padding: 0.714em 0.857em;
+  background: color-mix(in srgb, var(--dae-color) 7%, rgba(255, 255, 255, 0.03));
+  border: 1px solid color-mix(in srgb, var(--dae-color) 28%, var(--panel-border));
+  border-radius: calc(0.714em * var(--rk, 1));
 }
 .discover-api-error .dae-row[data-state="online"] { --dae-color: #22c55e; }
-.discover-api-error .dae-row[data-state="limited"] { --dae-color: #f59e0b; }
+.discover-api-error .dae-row[data-state="limited"],
 .discover-api-error .dae-row[data-state="no_key"] { --dae-color: #f59e0b; }
 .discover-api-error .dae-row[data-state="invalid_key"],
 .discover-api-error .dae-row[data-state="down"] { --dae-color: var(--danger); }
 .discover-api-error .dae-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
+  width: 0.643em; height: 0.643em; border-radius: 50%; flex-shrink: 0;
   background: var(--dae-color);
-  flex-shrink: 0;
+  box-shadow: 0 0 0 0.214em color-mix(in srgb, var(--dae-color) 22%, transparent);
 }
-.discover-api-error .dae-info { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
-.discover-api-error .dae-name { font-size: 13px; font-weight: 600; color: var(--text); }
-.discover-api-error .dae-detail { font-size: 11px; color: var(--text-muted); }
-.discover-api-error .dae-ms { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.discover-api-error .dae-row[data-state="online"] .dae-dot { animation: dss-pulse 2s ease-in-out infinite; }
+.discover-api-error .dae-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.discover-api-error .dae-name { font-size: 0.929em; font-weight: 600; color: var(--text); }
+.discover-api-error .dae-detail { font-size: 0.786em; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.discover-api-error .dae-detail:empty { display: none; }
+.discover-api-error .dae-ms { font-size: 0.786em; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .discover-api-error .dae-badge {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 0.786em; font-weight: 600; white-space: nowrap;
   color: var(--dae-color);
-  padding: 2px 8px;
+  padding: 0.214em 0.643em;
   border-radius: var(--radius-pill);
-  border: 1px solid var(--dae-color);
-  white-space: nowrap;
+  background: color-mix(in srgb, var(--dae-color) 14%, transparent);
 }
-.discover-api-error .dae-actions { display: flex; gap: 8px; }
+.discover-api-error .dae-actions { display: flex; gap: 0.571em; }
 .discover-api-error .dae-btn {
-  font: inherit;
-  font-size: 12px;
-  padding: 6px 14px;
+  font: inherit; font-size: 0.857em; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.429em;
+  padding: 0.571em 1.0em;
   color: var(--text);
   background: var(--panel-hover);
   border: 1px solid var(--panel-border);
-  border-radius: var(--radius-sm);
+  border-radius: calc(0.571em * var(--rk, 1));
   cursor: pointer;
+  transition: background 0.15s, opacity 0.15s;
 }
-.discover-api-error .dae-btn:hover { background: var(--accent-dim); }
+.discover-api-error .dae-btn svg { width: 1.0em; height: 1.0em; }
+.discover-api-error .dae-btn:hover:not(:disabled) { background: var(--accent-dim); }
+.discover-api-error .dae-btn:disabled { opacity: 0.5; cursor: default; }
+.discover-api-error .dae-btn-primary { flex: 1; color: #111; background: var(--accent); border-color: transparent; }
+.discover-api-error .dae-btn-primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.12); }
 .discover-api-error .dae-btn-ghost { background: transparent; }
+
+/* ── Improved search status pill: tinted per state ── */
+.discover-search-status {
+  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+.discover-search-status[data-state="searching"],
+.discover-search-status[data-state="done"] {
+  background: color-mix(in srgb, var(--status-accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-accent) 30%, transparent);
+}
+.discover-search-status[data-state="error"] {
+  background: color-mix(in srgb, var(--danger, #ef4444) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger, #ef4444) 38%, transparent);
+}
+.discover-search-status[data-state="done"] .dss-ico-done { animation: dss-pop 0.3s ease-out; }
+.discover-search-status[data-state="error"] .dss-ico-error { animation: dss-pop 0.3s ease-out; }
+@keyframes dss-pop { 0% { transform: scale(0.5); opacity: 0; } 70% { transform: scale(1.2); } 100% { transform: scale(1); opacity: 1; } }
