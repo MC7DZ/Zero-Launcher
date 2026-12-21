@@ -653,6 +653,7 @@ pub fn run() {
             commands::presets::apply_preset_config,
             // Discover
             commands::discover::discover_search,
+            commands::discover::discover_api_status,
             commands::discover::discover_get_versions,
             commands::discover::discover_get_project,
             commands::discover::discover_get_project_details,

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use tauri::Manager;
@@ -27,6 +28,10 @@ pub struct AppState {
     pub running_instances: Mutex<HashMap<String, RunningInstanceInfo>>,
     /// Per-instance console output, keyed by version_id.
     pub instance_logs: Mutex<HashMap<String, Vec<LogEntry>>>,
+    /// Open append handles for the on-disk copy of each instance's console
+    /// (`<data_dir>/instance_logs/<id>.jsonl`), so console history survives
+    /// a launcher restart.
+    pub instance_log_files: Mutex<HashMap<String, std::fs::File>>,
     pub data_dir: PathBuf,
     /// Pause/cancel flags for every instance install currently running,
     /// keyed by that install's download id. Each install gets its own
@@ -157,6 +162,7 @@ impl AppState {
             hidden_instances: Mutex::new(hidden_instances),
             running_instances: Mutex::new(HashMap::new()),
             instance_logs: Mutex::new(HashMap::new()),
+            instance_log_files: Mutex::new(HashMap::new()),
             data_dir,
             install_controls: Mutex::new(HashMap::new()),
             install_dir_locks: Mutex::new(HashMap::new()),
@@ -297,7 +303,73 @@ impl AppState {
         if buf.len() >= MAX_INSTANCE_LOG_ENTRIES {
             buf.remove(0);
         }
-        buf.push(entry);
+        buf.push(entry.clone());
+        drop(logs);
+        self.append_instance_log_file(version_id, &entry);
+    }
+
+    // ── On-disk instance console history ────────────────────────────────
+
+    fn instance_logs_dir(&self) -> PathBuf {
+        self.data_dir.join("instance_logs")
+    }
+
+    fn instance_log_path(&self, version_id: &str) -> PathBuf {
+        let safe: String = version_id
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
+            .collect();
+        self.instance_logs_dir().join(format!("{safe}.jsonl"))
+    }
+
+    fn append_instance_log_file(&self, version_id: &str, entry: &LogEntry) {
+        let Ok(mut line) = serde_json::to_string(entry) else { return };
+        line.push('\n');
+        let mut files = self.instance_log_files.lock().unwrap_or_else(|e| e.into_inner());
+        if !files.contains_key(version_id) {
+            let path = self.instance_log_path(version_id);
+            let _ = std::fs::create_dir_all(self.instance_logs_dir());
+            match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+                Ok(f) => { files.insert(version_id.to_string(), f); }
+                Err(_) => return,
+            }
+        }
+        if let Some(f) = files.get_mut(version_id) {
+            let _ = f.write_all(line.as_bytes());
+        }
+    }
+
+    /// Start a fresh on-disk console for an instance (called when the game
+    /// is launched, mirroring the in-memory buffer being reset).
+    pub fn reset_instance_log_file(&self, version_id: &str) {
+        self.instance_log_files.lock().unwrap_or_else(|e| e.into_inner()).remove(version_id);
+        let _ = std::fs::create_dir_all(self.instance_logs_dir());
+        let _ = std::fs::write(self.instance_log_path(version_id), b"");
+    }
+
+    /// Read back the last saved console lines for an instance.
+    pub fn read_instance_log_file(&self, version_id: &str) -> Vec<LogEntry> {
+        let Ok(text) = std::fs::read_to_string(self.instance_log_path(version_id)) else {
+            return Vec::new();
+        };
+        let mut out: Vec<LogEntry> = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<LogEntry>(l).ok())
+            .collect();
+        if out.len() > MAX_INSTANCE_LOG_ENTRIES {
+            out.drain(..out.len() - MAX_INSTANCE_LOG_ENTRIES);
+        }
+        out
+    }
+
+    pub fn rename_instance_log_file(&self, old_id: &str, new_id: &str) {
+        self.instance_log_files.lock().unwrap_or_else(|e| e.into_inner()).remove(old_id);
+        let _ = std::fs::rename(self.instance_log_path(old_id), self.instance_log_path(new_id));
+    }
+
+    pub fn remove_instance_log_file(&self, version_id: &str) {
+        self.instance_log_files.lock().unwrap_or_else(|e| e.into_inner()).remove(version_id);
+        let _ = std::fs::remove_file(self.instance_log_path(version_id));
     }
 
     /// Persist accounts to disk.

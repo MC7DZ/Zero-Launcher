@@ -568,6 +568,113 @@ async fn search_curseforge(
     })
 }
 
+// ── API status ──────────────────────────────────────────────────────────────
+
+/// Simple health report for one search provider.
+#[derive(Debug, Clone, Serialize)]
+pub struct ApiServiceStatus {
+    /// "modrinth" | "curseforge"
+    pub id: String,
+    pub name: String,
+    /// "online" | "limited" | "no_key" | "invalid_key" | "down"
+    pub state: String,
+    /// Short human-readable explanation, e.g. "HTTP 503" or "Timed out".
+    pub detail: String,
+    pub http_status: Option<u16>,
+    pub latency_ms: Option<u64>,
+}
+
+fn classify_status(code: u16) -> (&'static str, String) {
+    match code {
+        200..=299 => ("online", "Operational".to_string()),
+        401 | 403 => ("invalid_key", format!("HTTP {code} - API key rejected")),
+        429 => ("limited", "HTTP 429 - rate limited, try again shortly".to_string()),
+        500..=599 => ("down", format!("HTTP {code} - server error")),
+        _ => ("down", format!("HTTP {code}")),
+    }
+}
+
+fn describe_net_error(e: &reqwest::Error) -> String {
+    if e.is_timeout() {
+        "Timed out".to_string()
+    } else if e.is_connect() {
+        "Could not connect (check your internet / DNS / firewall)".to_string()
+    } else {
+        format!("Request failed: {e}")
+    }
+}
+
+async fn ping_modrinth() -> ApiServiceStatus {
+    let started = std::time::Instant::now();
+    let mut req = modrinth_client()
+        .get("https://api.modrinth.com/")
+        .timeout(Duration::from_secs(8));
+    if let Some(token) = crate::config::modrinth_token() {
+        req = req.header("Authorization", token);
+    }
+    let (state, detail, http_status) = match req.send().await {
+        Ok(resp) => {
+            let code = resp.status().as_u16();
+            let (s, d) = classify_status(code);
+            (s, d, Some(code))
+        }
+        Err(e) => ("down", describe_net_error(&e), None),
+    };
+    ApiServiceStatus {
+        id: "modrinth".into(),
+        name: "Modrinth".into(),
+        state: state.into(),
+        detail,
+        http_status,
+        latency_ms: Some(started.elapsed().as_millis() as u64),
+    }
+}
+
+async fn ping_curseforge() -> ApiServiceStatus {
+    let key = crate::config::curseforge_api_key().unwrap_or_default();
+    if key.trim().is_empty() {
+        return ApiServiceStatus {
+            id: "curseforge".into(),
+            name: "CurseForge".into(),
+            state: "no_key".into(),
+            detail: "No CurseForge API key configured".into(),
+            http_status: None,
+            latency_ms: None,
+        };
+    }
+    let started = std::time::Instant::now();
+    let res = curseforge_client()
+        .get(format!("{CURSEFORGE_API}/games/432"))
+        .header("x-api-key", key)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await;
+    let (state, detail, http_status) = match res {
+        Ok(resp) => {
+            let code = resp.status().as_u16();
+            let (s, d) = classify_status(code);
+            (s, d, Some(code))
+        }
+        Err(e) => ("down", describe_net_error(&e), None),
+    };
+    ApiServiceStatus {
+        id: "curseforge".into(),
+        name: "CurseForge".into(),
+        state: state.into(),
+        detail,
+        http_status,
+        latency_ms: Some(started.elapsed().as_millis() as u64),
+    }
+}
+
+/// Pings the Modrinth and CurseForge APIs (in parallel) and reports a simple
+/// status for each. Shown in the Discover tab when a search fails.
+#[tauri::command]
+pub async fn discover_api_status() -> Vec<ApiServiceStatus> {
+    let (m, c) = tokio::join!(ping_modrinth(), ping_curseforge());
+    vec![m, c]
+}
+
 // ── Versions ────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

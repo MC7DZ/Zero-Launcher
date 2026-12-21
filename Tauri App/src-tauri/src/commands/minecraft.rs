@@ -1629,6 +1629,8 @@ pub async fn install_minecraft(
             if let Some(l) = logs.remove(&old_inst.version_id) {
                 logs.insert(instance.version_id.clone(), l);
             }
+            drop(logs);
+            state.rename_instance_log_file(&old_inst.version_id, &instance.version_id);
         }
     }
 
@@ -1938,6 +1940,7 @@ pub async fn launch_minecraft(
     // *now* — right as Play is pressed — so the UI immediately reflects
     // that the game is starting up with zero delay.
     state.instance_logs.lock().unwrap_or_else(|e| e.into_inner()).insert(version_id.clone(), Vec::new());
+    state.reset_instance_log_file(&version_id);
     {
         let mut running_instances = state.running_instances.lock().unwrap_or_else(|e| e.into_inner());
         running_instances.insert(
@@ -3451,8 +3454,17 @@ pub async fn get_instance_console_logs(
     state: State<'_, AppState>,
     version_id: String,
 ) -> Result<Vec<LogEntry>, String> {
-    let logs = state.instance_logs.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(logs.get(&version_id).cloned().unwrap_or_default())
+    {
+        let logs = state.instance_logs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(l) = logs.get(&version_id) {
+            if !l.is_empty() {
+                return Ok(l.clone());
+            }
+        }
+    }
+    // Nothing in memory (e.g. the launcher was restarted since the game ran):
+    // fall back to the console history saved on disk.
+    Ok(state.read_instance_log_file(&version_id))
 }
 
 /// Pause the currently running download/install, if any.
@@ -3758,6 +3770,8 @@ pub async fn update_instance(
             if let Some(l) = logs.remove(&old_id) {
                 logs.insert(new_id.clone(), l);
             }
+            drop(logs);
+            state.rename_instance_log_file(&old_id, &new_id);
         }
         {
             let mut running = state.running_instances.lock().unwrap_or_else(|e| e.into_inner());
@@ -3830,6 +3844,7 @@ pub async fn delete_installed_version(
         instances.retain(|i| i.version_id != version_id);
     }
     state.save_instances();
+    state.remove_instance_log_file(&version_id);
 
     {
         let mut hidden = state.hidden_instances.lock().unwrap_or_else(|e| e.into_inner());

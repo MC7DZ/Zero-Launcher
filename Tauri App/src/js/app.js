@@ -732,6 +732,7 @@ const api = {
       page, limit,
       platform: platform || 'modrinth',
     }),
+  discoverApiStatus: () => invoke('discover_api_status'),
   discoverGetVersions: (projectId, loader, gameVersion) =>
     invoke('discover_get_versions', { projectId, loader: loader || null, gameVersion: gameVersion || null }),
   discoverGetProject: (projectId) => invoke('discover_get_project', { projectId }),
@@ -13173,13 +13174,75 @@ async function performDiscoverSearch() {
   } catch (e) {
     if (myGeneration !== discoverSearchGeneration) return;
     setDiscoverSearchStatus('error', 'Search failed');
-    grid.innerHTML = `<div class="empty-state"><span style="color:var(--danger)">${discoverEscape(String(e))}</span></div>`;
+    renderDiscoverSearchError(grid, String(e), myGeneration);
   } finally {
     // Only the newest search owns the spinner.
     if (myGeneration === discoverSearchGeneration && searchBox) searchBox.classList.remove('is-searching');
   }
 }
 
+
+const DISCOVER_API_STATE_LABELS = {
+  online: 'Online',
+  limited: 'Rate limited',
+  no_key: 'No API key',
+  invalid_key: 'Key rejected',
+  down: 'Unreachable',
+};
+
+function discoverApiStatusRowsHtml(services) {
+  return services.map((svc) => {
+    const state = DISCOVER_API_STATE_LABELS[svc.state] ? svc.state : 'down';
+    const label = DISCOVER_API_STATE_LABELS[state];
+    const ms = (svc.latency_ms != null && state !== 'no_key') ? `<span class="dae-ms">${svc.latency_ms} ms</span>` : '';
+    return `
+      <div class="dae-row" data-state="${state}" data-service="${discoverEscape(svc.id)}">
+        <span class="dae-dot"></span>
+        <div class="dae-info">
+          <span class="dae-name">${discoverEscape(svc.name)}</span>
+          <span class="dae-detail">${discoverEscape(svc.detail || '')}</span>
+        </div>
+        ${ms}
+        <span class="dae-badge">${label}</span>
+      </div>`;
+  }).join('');
+}
+
+// Shown in place of the results grid when a search fails: the error itself,
+// plus a live Modrinth / CurseForge API status so it's obvious which side is
+// the problem.
+function renderDiscoverSearchError(grid, message, generation) {
+  grid.innerHTML = `
+    <div class="empty-state discover-api-error">
+      <div class="dae-title">Search failed</div>
+      <div class="dae-message">${discoverEscape(message)}</div>
+      <div class="dae-status-list" id="discover-api-status-list">
+        <div class="dae-checking">Checking API status…</div>
+      </div>
+      <div class="dae-actions">
+        <button type="button" class="dae-btn" id="discover-api-retry">Retry search</button>
+        <button type="button" class="dae-btn dae-btn-ghost" id="discover-api-recheck">Recheck status</button>
+      </div>
+    </div>`;
+
+  const list = grid.querySelector('#discover-api-status-list');
+  const loadStatus = async () => {
+    if (list) list.innerHTML = '<div class="dae-checking">Checking API status…</div>';
+    try {
+      const services = await api.discoverApiStatus();
+      // Ignore if a newer search replaced this panel in the meantime.
+      if (generation !== discoverSearchGeneration || !list.isConnected) return;
+      list.innerHTML = discoverApiStatusRowsHtml(services || []);
+    } catch (err) {
+      if (!list.isConnected) return;
+      list.innerHTML = `<div class="dae-checking">Couldn't check API status: ${discoverEscape(String(err))}</div>`;
+    }
+  };
+  loadStatus();
+
+  grid.querySelector('#discover-api-retry')?.addEventListener('click', () => performDiscoverSearch());
+  grid.querySelector('#discover-api-recheck')?.addEventListener('click', loadStatus);
+}
 
 function renderDiscoverResults(hits) {
   const grid = document.getElementById('discover-results');
