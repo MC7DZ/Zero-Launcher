@@ -18,6 +18,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-start-resize-dragging",
     "notification:default",
-    "dialog:default"
+    "dialog:default",
+    "drag:default"
   ]
 }

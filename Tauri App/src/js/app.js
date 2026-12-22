@@ -10781,6 +10781,7 @@ function initModsDragDrop() {
   const isEligibleContentType = () => ['mod', 'resourcepack', 'shaderpack', 'world'].includes(activeContentType);
 
   const setDragActive = (on, paths) => {
+    if (nativeDragOutActive) on = false;
     dragActive = on;
     const inContentTab = isContentTab() && isEligibleContentType();
     // Modpack overlay is global across tabs for .zip/.mrpack, EXCEPT when the
@@ -10806,6 +10807,7 @@ function initModsDragDrop() {
   listen('tauri://drag-leave', () => setDragActive(false));
   listen('tauri://drag-drop', (event) => {
     setDragActive(false);
+    if (nativeDragOutActive) return; // our own card released over the launcher
     const paths = (event && event.payload && event.payload.paths) || [];
     if (paths.length === 0) return;
 
@@ -13700,10 +13702,29 @@ function unloadCardContent(card) {
   card.innerHTML = '';
 }
 
+// Web page of a Discover project. CurseForge IDs are purely numeric, Modrinth
+// IDs aren't (same test the backend uses).
+function discoverProjectUrl(projectId, projectType, slug) {
+  if (!slug) return '';
+  if (/^\d+$/.test(String(projectId))) {
+    const section = {
+      mod: 'mc-mods',
+      modpack: 'modpacks',
+      resourcepack: 'texture-packs',
+      shader: 'shaders',
+      world: 'worlds',
+      datapack: 'data-packs',
+    }[projectType] || 'mc-mods';
+    return `https://www.curseforge.com/minecraft/${section}/${slug}`;
+  }
+  return `https://modrinth.com/${projectType || 'mod'}/${slug}`;
+}
+
 function createVirtualDiscoverCard(hit, index = 0) {
   const card = document.createElement('div');
   card.className = 'discover-card is-unloaded';
   card.dataset.projectId = hit.project_id;
+  card.draggable = true; // drag out as a link, see initNativeDragOut()
   card._hit = hit;
   card._isRendered = false;
   card._staggerIndex = index;
@@ -14260,7 +14281,7 @@ function initDiscoverProjectModal() {
   document.getElementById('btn-close-discover-project')?.addEventListener('click', closeDiscoverProjectModal);
   document.getElementById('btn-open-discover-project-browser')?.addEventListener('click', () => {
     if (!discoverProjectModalCurrentSlug || !discoverProjectModalCurrentType) return;
-    openExternalLink(`https://modrinth.com/${discoverProjectModalCurrentType}/${discoverProjectModalCurrentSlug}`);
+    openExternalLink(discoverProjectUrl(discoverProjectModalCurrentId, discoverProjectModalCurrentType, discoverProjectModalCurrentSlug));
   });
   overlay.addEventListener('click', (e) => {
     // While resizing, the cursor can end up past the panel's edge (over
@@ -21218,6 +21239,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   initExportModsOverlayEvents();
   initImportModsOverlayEvents();
   initAutoUpdate();
+  initNativeDragOut();
   initUpdateChecker();
   initUpdateConsentPrompt();
 
@@ -21320,91 +21342,404 @@ const UPDATE_IDLE_MS = 60000;
 function initAutoUpdate() {
   if (!api.checkForUpdate) return;
 
-  let busy = false; // asking or downloading
-  let restartTimer = null;
-  let lastInput = Date.now();
-  ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((type) => {
-    window.addEventListener(type, () => { lastInput = Date.now(); }, { capture: true, passive: true });
-  });
+  const overlay = document.getElementById('update-available-overlay');
+  if (!overlay) return;
 
-  const restartWhenIdle = () => {
-    if (restartTimer) return;
-    restartTimer = setInterval(async () => {
-      if (Date.now() - lastInput < UPDATE_IDLE_MS) return;
-      if (javaInstallInProgress || launchVerifyInProgress || activeDownloadInProgress) return;
-      if (dlWidgetGeneric && dlWidgetGeneric.busy()) return;
-      try {
-        const instances = await api.getRunningInstances();
-        if (instances.some((i) => i.running)) return;
-        if (Date.now() - lastInput < UPDATE_IDLE_MS) return;
-        clearInterval(restartTimer);
-        await api.restartIntoUpdate();
-      } catch (e) {
-        console.error('Restart for update failed:', e);
+  const promptView = document.getElementById('update-prompt-view');
+  const progressView = document.getElementById('update-progress-view');
+  const readyView = document.getElementById('update-ready-view');
+  const progressBar = document.getElementById('update-progress-bar');
+  const progressPct = document.getElementById('update-progress-pct');
+  const progressLabel = document.getElementById('update-progress-label');
+  const readyCountdown = document.getElementById('update-ready-countdown');
+  const readyOkayBtn = document.getElementById('btn-update-ready-okay');
+  const readyReopenBtn = document.getElementById('btn-update-ready-reopen');
+  const closeBtn = document.getElementById('btn-close-update-overlay');
+  const noBtn = document.getElementById('btn-update-no');
+  const yesBtn = document.getElementById('btn-update-yes');
+  const relaunchToggle = document.getElementById('setting-update-relaunch');
+  const virusTotalLink = document.getElementById('link-virustotal');
+  const openFolderBtn = document.getElementById('btn-open-update-folder');
+  const copyLinkBtn = document.getElementById('btn-copy-update-link');
+
+  // Off by default — installing without relaunching lets people finish
+  // whatever they're doing (or scan the freshly-swapped file) before the
+  // new version actually starts.
+  if (relaunchToggle) relaunchToggle.checked = false;
+
+  const close = () => {
+    overlay.classList.add('hidden');
+    clearReadyCountdown();
+  };
+  closeBtn.addEventListener('click', close);
+  noBtn.addEventListener('click', close);
+
+  if (virusTotalLink) {
+    virusTotalLink.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const url = virusTotalLink.dataset.url;
+      if (window.__TAURI__ && window.__TAURI__.shell && window.__TAURI__.shell.open) {
+        await window.__TAURI__.shell.open(url);
+      } else {
+        window.open(url, '_blank');
       }
-    }, 5000);
-  };
+    });
+  }
 
-  const download = async (update) => {
-    const id = genDlId('launcher-update');
-    const title = `Zero Launcher v${update.version}`;
-    if (dlWidgetGeneric) {
-      dlWidgetGeneric.begin(id, title, 'Downloading update…', { determinate: true, noCancel: true });
-    }
-    let unlisten = null;
-    try {
-      let last = { bytes: null, time: Date.now() };
-      unlisten = await listen('update-download-progress', (event) => {
-        const { downloaded_bytes: done, total_bytes: total } = event.payload || {};
-        const now = Date.now();
-        const speed = last.bytes === null ? 0 : (done - last.bytes) / Math.max(0.001, (now - last.time) / 1000);
-        if (last.bytes === null || now - last.time > 500) last = { bytes: done, time: now };
-        else return;
-        if (dlWidgetGeneric) {
-          dlWidgetGeneric.update(id, null, undefined, total ? (done / total) * 100 : null, {
-            downloaded: fmtBytes(done),
-            speed: fmtSpeed(speed),
-            eta: total && speed > 0 ? fmtEta((total - done) / speed) : '—',
-          });
-        }
-      });
-      const path = await api.downloadUpdate(update.url);
-      await api.installUpdate(path, update.version);
-      if (dlWidgetGeneric) dlWidgetGeneric.end(id, true, 'Update ready');
-      showToast('The launcher will restart by itself when you are idle.', 'success', 'Update ready');
-      restartWhenIdle();
-    } catch (e) {
-      console.error('Update failed:', e);
-      if (dlWidgetGeneric) dlWidgetGeneric.end(id, false, 'Update failed');
-      showToast(`Update failed: ${e}. Check for updates again to resume.`, 'error');
-    } finally {
-      if (unlisten) unlisten();
-    }
-  };
+  if (openFolderBtn) {
+    openFolderBtn.addEventListener('click', async () => {
+      try {
+        await api.openCurrentExeFolder();
+      } catch (e) {
+        showToast('Failed to open folder: ' + e, 'error');
+      }
+    });
+  }
 
-  window.__ZL_showUpdatePrompt = async (update) => {
-    if (busy) return;
-    busy = true;
-    try {
-      if (await api.stagedUpdate()) {
-        showToast('The update is already downloaded and will apply on restart.', 'info');
-        restartWhenIdle();
+  if (copyLinkBtn) {
+    copyLinkBtn.addEventListener('click', async () => {
+      const url = pendingUpdate && pendingUpdate.url;
+      if (!url) {
+        showToast('No download link available yet', 'error');
         return;
       }
-      const size = update.size_mb ? ` (${update.size_mb.toFixed(1)} MB)` : '';
-      const yes = await showConfirmDialog({
-        type: 'warning',
-        title: 'Update Available',
-        message: `There is an update: v${update.version}${size}. Do you want to download it?`,
-        confirmText: 'Download',
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('Download link copied', 'success');
+      } catch (e) {
+        showToast('Failed to copy link: ' + e, 'error');
+      }
+    });
+  }
+
+  let pendingUpdate = null;
+  let unlistenProgress = null;
+  let downloadedUpdatePath = null;
+  let readyCountdownTimer = null;
+
+  const showUpdatePrompt = (update) => {
+    pendingUpdate = update;
+    document.getElementById('update-version-text').textContent = `v${update.version}`;
+    document.getElementById('update-size-text').textContent =
+      update.size_mb ? `${update.size_mb.toFixed(1)} MB` : 'size unknown';
+    // "What's new" section — only shown when the manifest actually gave us
+    // changelog bullets for this version; otherwise the prompt looks the
+    // same as before (just version + size + actions).
+    const changelogEl = document.getElementById('update-changelog');
+    const changelogList = document.getElementById('update-changelog-list');
+    const groups = Array.isArray(update.changelogs)
+      ? update.changelogs
+          .map((g) => ({ version: g.version, notes: (g.notes || []).filter(Boolean) }))
+          .filter((g) => g.notes.length)
+      : [];
+    const legacyNotes = Array.isArray(update.changelog) ? update.changelog.filter(Boolean) : [];
+    changelogList.innerHTML = '';
+    if (groups.length) {
+      // One block per missed version, newest first:
+      //   ChangeLogs for 2.2.10:
+      //   * note
+      groups.forEach((g) => {
+        const head = document.createElement('li');
+        head.className = 'update-changelog-version';
+        head.textContent = `ChangeLogs for ${g.version}:`;
+        changelogList.appendChild(head);
+        g.notes.forEach((note) => {
+          const li = document.createElement('li');
+          li.textContent = note;
+          changelogList.appendChild(li);
+        });
       });
-      if (yes) await download(update);
-    } finally {
-      busy = false;
+      changelogEl.classList.remove('hidden');
+    } else if (legacyNotes.length) {
+      legacyNotes.forEach((note) => {
+        const li = document.createElement('li');
+        li.textContent = note;
+        changelogList.appendChild(li);
+      });
+      changelogEl.classList.remove('hidden');
+    } else {
+      changelogEl.classList.add('hidden');
+    }
+    promptView.classList.remove('hidden');
+    progressView.classList.add('hidden');
+    readyView.classList.add('hidden');
+    closeBtn.style.visibility = 'visible';
+    overlay.classList.remove('hidden');
+  };
+  window.__ZL_showUpdatePrompt = showUpdatePrompt;
+
+  const clearReadyCountdown = () => {
+    if (readyCountdownTimer) { clearInterval(readyCountdownTimer); readyCountdownTimer = null; }
+  };
+
+  // Actually performs the swap (and optional restart) via the backend.
+  // Called either automatically (relaunch toggle on, after the 5s window)
+  // or manually from the ready view's buttons.
+  const doInstall = async (relaunch) => {
+    clearReadyCountdown();
+    readyOkayBtn.disabled = true;
+    readyReopenBtn.disabled = true;
+    readyCountdown.classList.remove('hidden');
+    readyCountdown.textContent = relaunch ? 'Reopening…' : 'Installing…';
+    try {
+      await api.installUpdate(downloadedUpdatePath, relaunch);
+      // Only reached when relaunch was off and the platform didn't need to
+      // exit to finish the swap (Linux/macOS).
+      readyCountdown.textContent = 'Update installed — restart the app to use the new version.';
+      readyOkayBtn.disabled = false;
+      readyOkayBtn.textContent = 'Close';
+      readyReopenBtn.classList.add('hidden');
+    } catch (e) {
+      console.error('Update install failed:', e);
+      readyCountdown.textContent = `Update failed: ${e}`;
+      readyOkayBtn.disabled = false;
+      readyReopenBtn.disabled = false;
     }
   };
 
-  api.stagedUpdate().then((v) => { if (v) restartWhenIdle(); }).catch(() => {});
+  // Shown right after the download finishes. If "relaunch automatically"
+  // is on, this counts down 5 seconds and then installs + restarts on its
+  // own (Reopen Now still lets them skip the wait). If it's off, the
+  // window just sits there until they click Okay (install, stay on the
+  // old code until they restart it themselves) or Reopen Now (install and
+  // restart immediately).
+  const showUpdateReady = (relaunch) => {
+    progressView.classList.add('hidden');
+    readyView.classList.remove('hidden');
+    closeBtn.style.visibility = 'hidden';
+    readyOkayBtn.disabled = false;
+    readyReopenBtn.disabled = false;
+    readyReopenBtn.classList.remove('hidden');
+    readyOkayBtn.textContent = 'Okay';
+
+    if (relaunch) {
+      let secondsLeft = 5;
+      readyCountdown.classList.remove('hidden');
+      readyCountdown.textContent = `Reopening automatically in ${secondsLeft}s…`;
+      readyOkayBtn.classList.add('hidden');
+      clearReadyCountdown();
+      readyCountdownTimer = setInterval(() => {
+        secondsLeft -= 1;
+        if (secondsLeft <= 0) {
+          clearReadyCountdown();
+          doInstall(true);
+          return;
+        }
+        readyCountdown.textContent = `Reopening automatically in ${secondsLeft}s…`;
+      }, 1000);
+    } else {
+      readyCountdown.classList.add('hidden');
+      readyOkayBtn.classList.remove('hidden');
+    }
+  };
+
+  readyOkayBtn.addEventListener('click', () => {
+    if (readyOkayBtn.textContent === 'Close') {
+      close();
+      return;
+    }
+    doInstall(false);
+  });
+  readyReopenBtn.addEventListener('click', () => doInstall(true));
+
+  yesBtn.addEventListener('click', async () => {
+    if (!pendingUpdate) return;
+    promptView.classList.add('hidden');
+    progressView.classList.remove('hidden');
+    progressBar.style.width = '0%';
+    progressPct.textContent = '0%';
+    progressLabel.textContent = 'Downloading update…';
+    closeBtn.style.visibility = 'hidden';
+
+    try {
+      unlistenProgress = await listen('update-download-progress', (event) => {
+        const { downloaded_bytes, total_bytes } = event.payload || {};
+        if (total_bytes) {
+          const pct = Math.min(100, Math.round((downloaded_bytes / total_bytes) * 100));
+          progressBar.style.width = `${pct}%`;
+          progressPct.textContent = `${pct}%`;
+        } else {
+          // No content-length header — show bytes downloaded instead of a %.
+          progressPct.textContent = `${(downloaded_bytes / 1048576).toFixed(1)} MB`;
+        }
+      });
+
+      downloadedUpdatePath = await api.downloadUpdate(pendingUpdate.url);
+
+      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
+
+      const relaunch = !!(relaunchToggle && relaunchToggle.checked);
+      showUpdateReady(relaunch);
+    } catch (e) {
+      console.error('Update download failed:', e);
+      // The backend keeps whatever was already downloaded and resumes from
+      // there next time, so closing this and trying again (from the prompt
+      // or Settings → Check for updates) doesn't restart from 0.
+      progressLabel.textContent = `Update failed: ${e} — your progress was saved, try again and it'll resume.`;
+      closeBtn.style.visibility = 'visible';
+      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
+    }
+  });
+}
+
+// True while a drag that started inside the launcher is in flight. The OS
+// reports it to our own window like any external file drag, so without this a
+// card released back over the launcher would be "installed" from itself.
+let nativeDragOutActive = false;
+
+function startNativeFileDrag(paths, iconPath = '') {
+  if (!Array.isArray(paths) || paths.length === 0) return Promise.resolve();
+  const onEvent = new window.__TAURI__.core.Channel();
+  onEvent.onmessage = () => {
+    // Short delay so our own drag-drop event is handled (and ignored) first.
+    setTimeout(() => { nativeDragOutActive = false; }, 150);
+  };
+  nativeDragOutActive = true;
+  return invoke('plugin:drag|start_drag', {
+    item: paths,
+    image: iconPath || '',
+    onEvent, // required by tauri-plugin-drag; omitting it rejects the call
+  }).catch((err) => {
+    nativeDragOutActive = false;
+    console.warn('[drag] start_drag failed:', err);
+    showToast('Drag failed: ' + err, 'error');
+  });
+}
+
+// Small PNG of a screenshot card's thumbnail to show under the cursor (the
+// full-size file would cover half the screen).
+function dragThumbnail(card) {
+  const img = card.querySelector('img');
+  if (!img || !img.naturalWidth) return '';
+  const canvas = document.createElement('canvas');
+  const scale = Math.min(1, 128 / img.naturalWidth);
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+  try { return canvas.toDataURL('image/png'); } catch (_) { return ''; }
+}
+
+function initNativeDragOut() {
+  let dragState = null;
+
+  const resetDrag = () => {
+    dragState = null;
+  };
+
+  document.addEventListener('pointerup', resetDrag);
+  document.addEventListener('pointercancel', resetDrag);
+
+  const modsGrid = document.getElementById('mods-grid');
+  if (modsGrid) {
+    modsGrid.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest('button, input, a, label, .toggle-switch, .mod-card-actions')) return;
+      const card = e.target.closest('.mod-card[data-path], .screenshot-card[data-path], .world-card[data-path]');
+      if (!card || !card.dataset.path) return;
+      e.preventDefault();
+      dragState = {
+        type: 'manage',
+        card,
+        startX: e.clientX,
+        startY: e.clientY,
+        started: false,
+      };
+    });
+  }
+
+  const discoverGrid = document.getElementById('discover-results');
+  if (discoverGrid) {
+    // A plain drag carries the project's web link (standard browser drag).
+    // Shift+drag carries the downloadable file instead (native drag below).
+    let pressedControl = false;
+    discoverGrid.addEventListener('dragstart', (e) => {
+      const card = e.target.closest?.('.discover-card');
+      const hit = card && card._hit;
+      const url = hit ? discoverProjectUrl(hit.project_id, hit.project_type, hit.slug) : '';
+      if (!url || pressedControl) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.effectAllowed = 'copyLink';
+      e.dataTransfer.setData('text/uri-list', url);
+      e.dataTransfer.setData('text/plain', url);
+      nativeDragOutActive = true; // ignore it if released over the launcher
+    });
+    discoverGrid.addEventListener('dragend', () => {
+      setTimeout(() => { nativeDragOutActive = false; }, 150);
+    });
+
+    discoverGrid.addEventListener('pointerdown', (e) => {
+      pressedControl = !!e.target.closest('button, input, select, a, label, .discover-version-select');
+      if (e.button !== 0 || !e.shiftKey || pressedControl) return;
+      const card = e.target.closest('.discover-card[data-project-id]');
+      if (!card || !card.dataset.projectId) return;
+      e.preventDefault();
+      dragState = {
+        type: 'discover',
+        card,
+        startX: e.clientX,
+        startY: e.clientY,
+        started: false,
+      };
+    });
+  }
+
+  document.addEventListener('pointermove', async (e) => {
+    if (!dragState || dragState.started) return;
+    const dx = e.clientX - dragState.startX;
+    const dy = e.clientY - dragState.startY;
+    if (dx * dx + dy * dy < 64) return;
+
+    dragState.started = true;
+    const state = dragState;
+    dragState = null;
+
+    if (state.type === 'manage') {
+      const card = state.card;
+      let paths = [card.dataset.path];
+      if (card.classList.contains('selected') && modsGrid) {
+        const selectedPaths = Array.from(
+          modsGrid.querySelectorAll('.mod-card.selected[data-path], .screenshot-card.selected[data-path], .world-card.selected[data-path]')
+        ).map((c) => c.dataset.path).filter(Boolean);
+        if (selectedPaths.length > 0) paths = selectedPaths;
+      }
+      const iconPath = card.classList.contains('screenshot-card') ? dragThumbnail(card) : '';
+      await startNativeFileDrag(paths, iconPath);
+      return;
+    }
+
+    if (state.type === 'discover') {
+      const card = state.card;
+      if (card.dataset.dragTempPath) {
+        await startNativeFileDrag([card.dataset.dragTempPath], '');
+        return;
+      }
+      if (card.dataset.dragPreparing === '1') return;
+      card.dataset.dragPreparing = '1';
+      try {
+        const projectId = card.dataset.projectId;
+        const title = card.dataset.title || projectId;
+        showToast(`Preparing ${title} for drag…`, 'info');
+        const versions = await api.discoverGetVersions(projectId, null, null);
+        const ver = Array.isArray(versions) && versions[0];
+        const file = ver && Array.isArray(ver.files) && (ver.files.find((f) => f.primary) || ver.files[0]);
+        if (!file || !file.url) {
+          showToast(`No downloadable file found for ${title}`, 'warning');
+          return;
+        }
+        const tempPath = await api.discoverDownloadToTemp(file.url, file.filename || `${projectId}.jar`, null);
+        if (tempPath) {
+          card.dataset.dragTempPath = tempPath;
+          showToast(`${title} ready — drag again to drop it`, 'success');
+        }
+      } catch (err) {
+        showToast('Could not prepare project for drag: ' + err, 'error');
+      } finally {
+        delete card.dataset.dragPreparing;
+      }
+    }
+  });
 }
 
 function updateAboutSystemInfo() {

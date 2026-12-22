@@ -338,6 +338,7 @@ pub fn run() {
         // simply undefined on the frontend and every one of those pickers
         // silently no-ops or falls back to a broken path-less <input type=file>.
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_drag::init())
         // Verbose diagnostics: page loads + every window event (throttled).
         .on_page_load(|webview, payload| {
             if webview.label() == "main"
