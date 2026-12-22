@@ -273,367 +273,233 @@
   color: var(--text-muted);
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   REMODELED IMPORT MODS UI (MODERN GLASS ISLANDS)
-   ═══════════════════════════════════════════════════════════════════ */
-.import-mods-window {
+/* ── Import Mods & Export Mods Modals ── */
+.im-modal,
+.em-modal {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: 620px;
-  max-width: 95vw;
-  max-height: 90vh;
-  padding: 8px;
-  animation: modal-pop 0.22s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.import-mods-header-island,
-.import-mods-banner-island,
-.import-mods-list-island,
-.import-mods-progress-island,
-.import-mods-footer-island {
-  position: relative;
-  background: rgba(28, 28, 32, 0.75);
+  width: 580px;
+  max-width: 94vw;
+  max-height: 88vh;
+  padding: 18px;
+  background: rgba(24, 24, 28, 0.92);
   background-image: var(--panel-tint);
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius, 12px);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+  animation: modal-pop 0.18s ease-out;
 }
-
-.import-mods-header-island {
+.im-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  gap: 12px;
 }
-
-.import-mods-header-left {
+.im-header-info {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-
-.import-mods-icon-badge {
+.im-icon {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 36px;
   height: 36px;
-  border-radius: calc(10px * var(--rk, 1));
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
   flex-shrink: 0;
 }
-
-.import-mods-header-titles {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.import-mods-title {
+.im-title {
+  margin: 0;
   font-size: 16px;
   font-weight: 700;
   color: #fff;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
-
-.import-mods-subtitle {
+.im-subtitle {
+  margin: 2px 0 0;
   font-size: 12px;
   color: var(--text-muted);
 }
-
-/* Banner / Meta Information (Source vs Target Instance) */
-.import-mods-banner-island {
-  padding: 12px 16px;
-}
-
-.import-mods-info-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.import-mods-meta-row {
-  display: flex;
+.im-summary {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  border-radius: calc(8px * var(--rk, 1));
-  padding: 8px 12px;
-}
-
-.import-mods-meta-col {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 12px;
 }
-
-.import-mods-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: calc(6px * var(--rk, 1));
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+.im-summary-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-
-.import-mods-tag.source {
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+.im-summary-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+.im-summary-value {
   color: var(--text);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-
-.import-mods-tag.target {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--accent);
-}
-
-.import-mods-arrow {
+.im-summary-meta {
   color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-size: 11px;
 }
-
-/* Mods List Island */
-.import-mods-list-island {
-  display: flex;
-  flex-direction: column;
-  padding: 12px 14px;
-  min-height: 200px;
+.im-summary-arrow {
+  color: var(--accent);
+  font-weight: 700;
 }
-
-.import-mods-list-toolbar {
+.im-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 10px;
 }
-
-.import-mods-filter-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.im-search {
   flex: 1;
-  max-width: 260px;
   height: 30px;
   padding: 0 10px;
-  background: rgba(15, 15, 18, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: calc(6px * var(--rk, 1));
-}
-
-.import-mods-filter-wrap:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-dim);
-}
-
-.import-mods-search-icon {
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-}
-
-.import-mods-search-input {
-  flex: 1;
-  background: transparent !important;
-  border: none !important;
-  color: var(--text) !important;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
   font-size: 12px;
-  padding: 0 !important;
-  box-shadow: none !important;
 }
-
-.import-mods-search-input:focus {
-  outline: none !important;
-  box-shadow: none !important;
+.im-search:focus {
+  outline: none;
+  border-color: var(--accent);
 }
-
-.import-mods-selection-actions {
+.im-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
-
-.import-mods-selected-counter {
+.im-count {
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
-  margin-right: 2px;
+  margin-right: 4px;
 }
-
-.btn-xs {
-  padding: 3px 8px;
-  font-size: 11px;
-  height: 24px;
-  border-radius: calc(5px * var(--rk, 1));
-}
-
-/* Card list */
-.import-mods-card-list {
+.im-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 280px;
+  max-height: 290px;
   overflow-y: auto;
   padding-right: 4px;
 }
-
-.import-mod-card-row {
+.im-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 9px 12px;
-  border-radius: calc(8px * var(--rk, 1));
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  transition: all 0.15s ease;
 }
-
-.import-mod-card-row:hover:not(.disabled) {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.12);
+.im-row.is-disabled {
+  opacity: 0.58;
 }
-
-.import-mod-card-row.is-checked {
-  background: color-mix(in srgb, var(--accent) 7%, rgba(255, 255, 255, 0.02));
-  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
-}
-
-.import-mod-card-row.disabled {
-  opacity: 0.6;
-}
-
-.import-mod-check-wrap {
+.im-row-label {
   display: flex;
   align-items: center;
-  gap: 10px;
-  cursor: pointer;
+  gap: 9px;
+  min-width: 0;
   flex: 1;
+  cursor: pointer;
+}
+.im-row-label input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.im-row-text {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
-
-.import-mod-check-wrap input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 15px;
-  height: 15px;
-  cursor: pointer;
-}
-
-.import-mod-name {
+.im-row-name {
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-
-.import-mod-status-pill {
+.im-row-file {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.im-badge {
   font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
-  border-radius: var(--radius-pill, 999px);
+  border-radius: 999px;
   white-space: nowrap;
   flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-muted);
 }
-
-.import-mod-status-pill.waiting {
-  background: rgba(255, 255, 255, 0.06);
-  color: #9ca3af;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.import-mod-status-pill.downloading {
-  background: rgba(96, 165, 250, 0.15);
-  color: #60a5fa;
-  border: 1px solid rgba(96, 165, 250, 0.35);
-  animation: pulse-badge 1s infinite alternate;
-}
-
-.import-mod-status-pill.installed,
-.import-mod-status-pill.already_installed {
-  background: rgba(52, 211, 153, 0.15);
+.im-badge.is-ok {
+  background: rgba(52, 211, 153, 0.16);
   color: #34d399;
-  border: 1px solid rgba(52, 211, 153, 0.35);
 }
-
-.import-mod-status-pill.skipped {
-  background: rgba(240, 190, 90, 0.15);
-  color: #f0be5a;
-  border: 1px solid rgba(240, 190, 90, 0.35);
+.im-badge.is-busy {
+  background: rgba(96, 165, 250, 0.16);
+  color: #60a5fa;
 }
-
-.import-mod-status-pill.failed {
-  background: rgba(248, 113, 113, 0.15);
+.im-badge.is-warn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.im-badge.is-err {
+  background: rgba(248, 113, 113, 0.16);
   color: #f87171;
-  border: 1px solid rgba(248, 113, 113, 0.35);
 }
-
-@keyframes pulse-badge {
-  from { opacity: 0.7; }
-  to { opacity: 1; }
-}
-
-/* Progress */
-.import-mods-progress-island {
-  padding: 12px 16px;
-}
-
-.import-mods-progress-header {
+.im-progress {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
+  flex-direction: column;
+  gap: 6px;
 }
-
-.import-mods-progress-text {
+.im-progress-top {
+  display: flex;
+  justify-content: space-between;
   font-size: 12px;
-  font-weight: 600;
   color: var(--text);
 }
-
-.import-mods-progress-pct {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--accent);
-}
-
-.import-mods-progress-track {
+.im-progress-track {
   height: 6px;
+  border-radius: 999px;
   background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: var(--radius-pill, 999px);
   overflow: hidden;
 }
-
-.import-mods-progress-bar {
+.im-progress-bar {
   height: 100%;
   width: 0%;
   background: var(--accent);
-  box-shadow: 0 0 10px var(--accent-glow);
-  transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: width 0.2s ease;
 }
-
-/* Footer Actions */
-.import-mods-footer-island {
+.im-footer {
   display: flex;
-  align-items: center;
   justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 18px;
+  gap: 8px;
+  padding-top: 4px;
 }
 
 /* ═══════════════════════════════════════════════════════════════════

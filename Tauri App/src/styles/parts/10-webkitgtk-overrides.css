@@ -1226,22 +1226,3 @@ body.zl-reveal .tab-page.active:not(:has(.instances-layout)) {
 body.screenshot-lightbox-open #custom-titlebar {
   display: none;
 }
-
-/* Window corners follow Settings → corner style (square when maximized) */
-html:not(.is-maximized) #bg-container,
-html:not(.is-maximized) #app,
-html:not(.is-maximized) .overlay,
-html:not(.is-maximized) .screenshot-lightbox {
-  border-radius: var(--radius);
-}
-/* WebKitGTK can let composited children paint past a rounded parent;
-   clip-path cuts them to the same shape. */
-html:not(.is-maximized) #bg-container,
-html:not(.is-maximized) #app {
-  clip-path: inset(0 round var(--radius));
-}
-
-html:not(.is-maximized) #custom-titlebar {
-  border-radius: var(--radius) var(--radius) 0 0;
-  overflow: hidden;
-}

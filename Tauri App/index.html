@@ -2350,126 +2350,92 @@
       </div>
     </div>
 
-    <!-- ── Export Mods Overlay (Modern Glass Island Redesign) ── -->
+    <!-- ── Export Mods Overlay ── -->
     <div id="export-mods-overlay" class="overlay hidden">
-      <div class="export-mods-window">
-        <!-- Header Island -->
-        <div class="export-mods-header-island">
-          <div class="export-mods-header-left">
-            <div class="export-mods-icon-badge">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 15V3"></path>
-                <path d="M7.5 7.5 12 3l4.5 4.5"></path>
-                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path>
+      <div class="em-modal" role="dialog" aria-modal="true" aria-labelledby="export-mods-title">
+        <div class="im-header">
+          <div class="im-header-info">
+            <div class="im-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 15V3"/>
+                <path d="m7 8 5-5 5 5"/>
+                <path d="M5 20h14"/>
               </svg>
             </div>
-            <div class="export-mods-header-titles">
-              <h3 class="export-mods-title" id="export-mods-title">Export Mods</h3>
-              <span class="export-mods-subtitle">Save selected mods as a portable JSON preset</span>
+            <div>
+              <h3 id="export-mods-title" class="im-title">Export Mods</h3>
+              <p class="im-subtitle">Select mods to save into a portable JSON list</p>
             </div>
           </div>
-          <button class="overlay-close" id="btn-close-export-mods" title="Close">✕</button>
+          <button type="button" class="overlay-close" id="btn-close-export-mods" title="Close">✕</button>
         </div>
 
-        <!-- Meta Banner Island -->
-        <div class="export-mods-banner-island">
-          <div id="export-mods-info" class="export-mods-info-grid"></div>
-        </div>
+        <div id="export-mods-summary" class="im-summary"></div>
 
-        <!-- Mods Selection Island -->
-        <div class="export-mods-list-island">
-          <div class="export-mods-list-toolbar">
-            <div class="export-mods-filter-wrap">
-              <span class="export-mods-search-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" width="13" height="13" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="6"/>
-                  <path d="M15.5 15.5 20 20" stroke-linecap="round"/>
-                </svg>
-              </span>
-              <input type="text" id="export-mods-search" class="export-mods-search-input" placeholder="Filter mods in list…" autocomplete="off" />
-            </div>
-            <div class="export-mods-selection-actions">
-              <span id="export-mods-selected-counter" class="export-mods-selected-counter">0 selected</span>
-              <button type="button" class="btn-ghost btn-xs" id="btn-export-mods-select-all">Select All</button>
-              <button type="button" class="btn-ghost btn-xs" id="btn-export-mods-select-none">Select None</button>
-            </div>
+        <div class="im-toolbar">
+          <input type="text" id="export-mods-search" class="im-search" placeholder="Search mods…" autocomplete="off" />
+          <div class="im-toolbar-actions">
+            <span id="export-mods-count" class="im-count">0 selected</span>
+            <button type="button" class="btn-ghost btn-xs" id="btn-export-mods-all">All</button>
+            <button type="button" class="btn-ghost btn-xs" id="btn-export-mods-none">None</button>
           </div>
-          <div id="export-mods-list" class="export-mods-card-list"></div>
         </div>
 
-        <!-- Footer Actions Island -->
-        <div class="export-mods-footer-island">
-          <button class="btn-ghost" id="btn-cancel-export-mods">Cancel</button>
-          <button class="btn-accent export-mods-accent-btn" id="btn-export-mods-confirm" title="Choose a save location and write the selected mods to a JSON file">Export Mods</button>
+        <div id="export-mods-list" class="im-list"></div>
+
+        <div class="im-footer">
+          <button type="button" class="btn-ghost" id="btn-cancel-export-mods">Cancel</button>
+          <button type="button" class="btn-accent" id="btn-export-mods-confirm">Export Selected</button>
         </div>
       </div>
     </div>
 
-    <!-- ── Import Mods Overlay (Modern Glass Island Redesign) ── -->
+    <!-- ── Import Mods Overlay ── -->
     <div id="import-mods-overlay" class="overlay hidden">
-      <div class="import-mods-window">
-        <!-- Header Island -->
-        <div class="import-mods-header-island">
-          <div class="import-mods-header-left">
-            <div class="import-mods-icon-badge">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3v12"></path>
-                <path d="M7.5 10.5 12 15l4.5-4.5"></path>
-                <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"></path>
+      <div class="im-modal" role="dialog" aria-modal="true" aria-labelledby="import-mods-title">
+        <div class="im-header">
+          <div class="im-header-info">
+            <div class="im-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v12"/>
+                <path d="m7 10 5 5 5-5"/>
+                <path d="M5 20h14"/>
               </svg>
             </div>
-            <div class="import-mods-header-titles">
-              <h3 class="import-mods-title" id="import-mods-title">Import Mods</h3>
-              <span class="import-mods-subtitle">Review, select, and install mods from your export file</span>
+            <div>
+              <h3 id="import-mods-title" class="im-title">Import Mods</h3>
+              <p class="im-subtitle">Select mods from the JSON list to install into your instance</p>
             </div>
           </div>
-          <button class="overlay-close" id="btn-close-import-mods" title="Close">✕</button>
+          <button type="button" class="overlay-close" id="btn-close-import-mods" title="Close">✕</button>
         </div>
 
-        <!-- Meta Banner Island (Source vs Target Instance) -->
-        <div class="import-mods-banner-island">
-          <div id="import-mods-info" class="import-mods-info-grid"></div>
-        </div>
+        <div id="import-mods-summary" class="im-summary"></div>
 
-        <!-- Mods Selection Island -->
-        <div class="import-mods-list-island">
-          <div class="import-mods-list-toolbar">
-            <div class="import-mods-filter-wrap">
-              <span class="import-mods-search-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" width="13" height="13" stroke="currentColor" stroke-width="2">
-                  <circle cx="11" cy="11" r="6"/>
-                  <path d="M15.5 15.5 20 20" stroke-linecap="round"/>
-                </svg>
-              </span>
-              <input type="text" id="import-mods-search" class="import-mods-search-input" placeholder="Filter mods in list…" autocomplete="off" />
-            </div>
-            <div class="import-mods-selection-actions">
-              <span id="import-mods-selected-counter" class="import-mods-selected-counter">0 selected</span>
-              <button type="button" class="btn-ghost btn-xs" id="btn-import-mods-select-all">Select All</button>
-              <button type="button" class="btn-ghost btn-xs" id="btn-import-mods-select-none">Select None</button>
-            </div>
-          </div>
-          <div id="import-mods-list" class="import-mods-card-list"></div>
-        </div>
-
-        <!-- Progress Island -->
-        <div id="import-mods-progress" class="import-mods-progress-island hidden">
-          <div class="import-mods-progress-header">
-            <span class="import-mods-progress-text" id="import-mods-progress-label">Importing…</span>
-            <span class="import-mods-progress-pct" id="import-mods-progress-pct">0%</span>
-          </div>
-          <div class="import-mods-progress-track">
-            <div class="import-mods-progress-bar" id="import-mods-progress-bar"></div>
+        <div class="im-toolbar">
+          <input type="text" id="import-mods-search" class="im-search" placeholder="Search mods…" autocomplete="off" />
+          <div class="im-toolbar-actions">
+            <span id="import-mods-count" class="im-count">0 selected</span>
+            <button type="button" class="btn-ghost btn-xs" id="btn-import-mods-all">All</button>
+            <button type="button" class="btn-ghost btn-xs" id="btn-import-mods-none">None</button>
           </div>
         </div>
 
-        <!-- Footer Actions -->
-        <div class="import-mods-footer-island">
-          <button class="btn-ghost" id="btn-cancel-import-mods">Cancel</button>
-          <button class="btn-accent import-mods-accent-btn" id="btn-import-mods-confirm" title="Download and install the checked mods into the target instance">
-            <svg viewBox="0 0 24 24" fill="none" width="14" height="14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><path d="M12 3v12"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-            Import Selected
-          </button>
+        <div id="import-mods-list" class="im-list"></div>
+
+        <div id="import-mods-progress" class="im-progress hidden">
+          <div class="im-progress-top">
+            <span id="import-mods-progress-label">Preparing…</span>
+            <span id="import-mods-progress-pct">0%</span>
+          </div>
+          <div class="im-progress-track">
+            <div id="import-mods-progress-bar" class="im-progress-bar"></div>
+          </div>
+        </div>
+
+        <div class="im-footer">
+          <button type="button" class="btn-ghost" id="btn-cancel-import-mods">Cancel</button>
+          <button type="button" class="btn-accent" id="btn-import-mods-confirm">Import Selected</button>
         </div>
       </div>
     </div>

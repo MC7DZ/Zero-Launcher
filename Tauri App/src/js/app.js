@@ -12468,229 +12468,284 @@ function initApplyPresetOverlayEvents() {
   });
 }
 
-// ── Export Mods overlay ──
-// Same JSON schema as the Java launcher's Export Mods feature
-// (launcherVersion / instanceName / mcVersion / modLoader / modLoaderVersion
-// / mods[{name, fileName, modrinthId, modrinthUrl}]) so files exported from
-// either launcher can be imported into the other.
-let exportModsState = null; // { instance, rows: [{name, fileName, modrinthId, checkbox, card}] }
+// ── Export Mods (rebuilt) ──
+let _exportModsCtx = null;
 
-function updateExportModsCounter() {
-  const counter = document.getElementById('export-mods-selected-counter');
-  if (!counter || !exportModsState) return;
-  const total = exportModsState.rows.length;
-  const selected = exportModsState.rows.filter(r => r.checkbox && r.checkbox.checked).length;
-  counter.textContent = `${selected} of ${total} selected`;
+function _emUpdateCount() {
+  const countEl = document.getElementById("export-mods-count");
+  const confirmBtn = document.getElementById("btn-export-mods-confirm");
+  if (!countEl || !_exportModsCtx) return;
+  const checked = _exportModsCtx.rows.filter(r => r.checkbox.checked).length;
+  countEl.textContent = `${checked} of ${_exportModsCtx.rows.length} selected`;
+  if (confirmBtn) confirmBtn.disabled = checked === 0;
+}
+
+function closeExportModsOverlay() {
+  const overlay = document.getElementById("export-mods-overlay");
+  if (overlay) overlay.classList.add("hidden");
+  _exportModsCtx = null;
 }
 
 function openExportModsOverlay() {
   const inst = getModsTargetInstance();
   if (!inst) {
-    showToast('Select an instance first', 'error', 'No instance');
+    showToast("Select an instance first", "warning", "No instance");
     return;
   }
+
   const directory = getModsTargetDirectory();
-  const exportBtn = document.getElementById('btn-export-mods');
-  if (exportBtn) exportBtn.classList.add('is-loading');
+  const exportBtn = document.getElementById("btn-export-mods");
+  if (exportBtn) exportBtn.classList.add("is-loading");
 
   gatherModsForDirectory(directory).then(async (mods) => {
+    if (exportBtn) exportBtn.classList.remove("is-loading");
     if (!mods || mods.length === 0) {
-      if (exportBtn) exportBtn.classList.remove('is-loading');
-      showToast('This instance has no mods to export.', 'info', 'No mods');
+      showToast("This instance has no mods to export.", "info", "No mods");
       return;
     }
 
-    // Resolve Modrinth IDs by hash up front so each row can show
-    // whether it will actually be exportable/importable.
     const withHash = mods.filter(m => m.sha1);
     let lookup = {};
-    if (withHash.length) {
-      try { lookup = await api.identifyModsByHash(withHash.map(m => m.sha1)); }
-      catch (e) { console.error('Hash identification failed', e); }
+    if (withHash.length && api.identifyModsByHash) {
+      try {
+        lookup = await api.identifyModsByHash(withHash.map(m => m.sha1));
+      } catch (e) {
+        console.warn("Hash identification failed:", e);
+      }
     }
 
-    exportModsState = { instance: inst, rows: [] };
+    const overlay = document.getElementById("export-mods-overlay");
+    const summaryEl = document.getElementById("export-mods-summary");
+    const listEl = document.getElementById("export-mods-list");
+    const searchEl = document.getElementById("export-mods-search");
+    if (!overlay || !listEl) return;
 
-    const loaderStr = (inst.loader && inst.loader !== 'vanilla') ? inst.loader.toUpperCase() : 'VANILLA';
-    const info = document.getElementById('export-mods-info');
-    if (info) {
-      info.innerHTML = `
-        <span class="export-mods-tag accent">${discoverEscape(inst.name || inst.version_id)}</span>
-        <span class="export-mods-tag">MC ${discoverEscape(inst.minecraft_version || '?')}</span>
-        <span class="export-mods-tag">${discoverEscape(loaderStr)}${inst.loader_version && inst.loader_version !== 'latest' ? ' ' + discoverEscape(inst.loader_version) : ''}</span>
-        <span class="export-mods-tag" style="margin-left:auto; color:var(--text-muted);">${mods.length} mod(s) detected</span>
+    const loaderStr = (inst.loader && inst.loader !== "vanilla") ? inst.loader.toUpperCase() : "VANILLA";
+    const metaStr = [inst.minecraft_version, loaderStr, `${mods.length} mods`].filter(Boolean).join(" · ");
+
+    if (summaryEl) {
+      summaryEl.innerHTML = `
+        <div class="im-summary-side">
+          <span class="im-summary-label">Instance</span>
+          <span class="im-summary-value">${_imEscape(inst.name || inst.version_id)}</span>
+          <span class="im-summary-meta">${_imEscape(metaStr)}</span>
+        </div>
+        <div class="im-summary-arrow" aria-hidden="true">→</div>
+        <div class="im-summary-side">
+          <span class="im-summary-label">Output</span>
+          <span class="im-summary-value">JSON Mod List</span>
+          <span class="im-summary-meta">Portable export</span>
+        </div>
       `;
     }
 
-    const searchInput = document.getElementById('export-mods-search');
-    if (searchInput) searchInput.value = '';
+    if (searchEl) searchEl.value = "";
+    listEl.innerHTML = "";
+    const rows = [];
 
-    const list = document.getElementById('export-mods-list');
-    list.innerHTML = '';
-    mods.forEach(mod => {
-      const match = mod.sha1 ? lookup[mod.sha1] : null;
-      const modrinthId = match && match.project_id ? match.project_id : null;
-      const fileName = (mod.path || '').split(/[/\\]/).pop() || mod.name;
-      const name = mod.name || fileName;
+    for (const mod of mods) {
+      const fileName = mod.file_name || mod.name || "mod.jar";
+      const displayName = mod.name || fileName.replace(/\.jar(\.disabled)?$/i, "");
+      const idInfo = mod.sha1 ? lookup[mod.sha1] : null;
+      const modrinthId = (idInfo && (idInfo.project_id || idInfo.id)) || "";
 
-      const row = document.createElement('div');
-      row.className = 'export-mod-card-row is-checked';
+      const rowEl = document.createElement("div");
+      rowEl.className = "im-row";
 
-      const label = document.createElement('label');
-      label.className = 'export-mod-check-wrap';
+      const label = document.createElement("label");
+      label.className = "im-row-label";
 
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = true;
-      cb.addEventListener('change', () => {
-        row.classList.toggle('is-checked', cb.checked);
-        updateExportModsCounter();
-      });
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
 
-      const nameSpan = document.createElement('span');
-      nameSpan.className = 'export-mod-name';
-      nameSpan.textContent = name;
-      nameSpan.title = fileName !== name ? `${name} (${fileName})` : name;
+      const textWrap = document.createElement("span");
+      textWrap.className = "im-row-text";
 
-      label.appendChild(cb);
-      label.appendChild(nameSpan);
-      row.appendChild(label);
+      const nameEl = document.createElement("span");
+      nameEl.className = "im-row-name";
+      nameEl.textContent = displayName;
+      textWrap.appendChild(nameEl);
 
-      const statusEl = document.createElement('span');
-      if (modrinthId) {
-        statusEl.className = 'export-mod-status-pill linked';
-        statusEl.textContent = 'Modrinth Linked';
-        statusEl.title = `Project: ${modrinthId}`;
-      } else {
-        statusEl.className = 'export-mod-status-pill unlinked';
-        statusEl.textContent = 'Unlinked';
-        statusEl.title = 'No verified Modrinth project found for this file hash';
+      if (fileName !== displayName) {
+        const fileEl = document.createElement("span");
+        fileEl.className = "im-row-file";
+        fileEl.textContent = fileName;
+        textWrap.appendChild(fileEl);
       }
-      row.appendChild(statusEl);
 
-      exportModsState.rows.push({ name, fileName, modrinthId, checkbox: cb, card: row });
-      list.appendChild(row);
-    });
+      label.appendChild(checkbox);
+      label.appendChild(textWrap);
 
-    updateExportModsCounter();
-    document.getElementById('export-mods-overlay').classList.remove('hidden');
-  }).catch((e) => {
-    console.error('Export failed to gather mods', e);
-    showToast(String(e), 'error');
-  }).finally(() => {
-    if (exportBtn) exportBtn.classList.remove('is-loading');
+      const badgeEl = document.createElement("span");
+      badgeEl.className = "im-badge" + (modrinthId ? " is-ok" : " is-warn");
+      badgeEl.textContent = modrinthId ? "Modrinth" : "Local";
+
+      rowEl.appendChild(label);
+      rowEl.appendChild(badgeEl);
+      listEl.appendChild(rowEl);
+
+      checkbox.addEventListener("change", _emUpdateCount);
+      rows.push({ name: displayName, fileName, modrinthId, rowEl, checkbox });
+    }
+
+    _exportModsCtx = { instance: inst, rows };
+    _emUpdateCount();
+    overlay.classList.remove("hidden");
+  }).catch(e => {
+    if (exportBtn) exportBtn.classList.remove("is-loading");
+    showToast("Failed to read mods: " + e, "error");
   });
-}
-
-function closeExportModsOverlay() {
-  document.getElementById('export-mods-overlay').classList.add('hidden');
-  exportModsState = null;
 }
 
 function initExportModsOverlayEvents() {
-  document.getElementById('btn-close-export-mods').addEventListener('click', closeExportModsOverlay);
-  const cancelBtn = document.getElementById('btn-cancel-export-mods');
-  if (cancelBtn) cancelBtn.addEventListener('click', closeExportModsOverlay);
+  const closeBtn = document.getElementById("btn-close-export-mods");
+  const cancelBtn = document.getElementById("btn-cancel-export-mods");
+  const allBtn = document.getElementById("btn-export-mods-all");
+  const noneBtn = document.getElementById("btn-export-mods-none");
+  const searchEl = document.getElementById("export-mods-search");
+  const confirmBtn = document.getElementById("btn-export-mods-confirm");
 
-  const searchInput = document.getElementById('export-mods-search');
-  if (searchInput) {
-    searchInput.addEventListener('input', (e) => {
-      const q = (e.target.value || '').trim().toLowerCase();
-      if (!exportModsState) return;
-      exportModsState.rows.forEach(r => {
-        const matches = !q || r.name.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
-        r.card.style.display = matches ? '' : 'none';
-      });
+  if (closeBtn) closeBtn.addEventListener("click", closeExportModsOverlay);
+  if (cancelBtn) cancelBtn.addEventListener("click", closeExportModsOverlay);
+
+  if (allBtn) {
+    allBtn.addEventListener("click", () => {
+      if (!_exportModsCtx) return;
+      for (const r of _exportModsCtx.rows) {
+        if (!r.rowEl.classList.contains("hidden")) r.checkbox.checked = true;
+      }
+      _emUpdateCount();
     });
   }
 
-  document.getElementById('btn-export-mods-select-all').addEventListener('click', () => {
-    if (!exportModsState) return;
-    exportModsState.rows.forEach(r => {
-      r.checkbox.checked = true;
-      r.card.classList.add('is-checked');
-    });
-    updateExportModsCounter();
-  });
-  document.getElementById('btn-export-mods-select-none').addEventListener('click', () => {
-    if (!exportModsState) return;
-    exportModsState.rows.forEach(r => {
-      r.checkbox.checked = false;
-      r.card.classList.remove('is-checked');
-    });
-    updateExportModsCounter();
-  });
-  document.getElementById('btn-export-mods-confirm').addEventListener('click', async () => {
-    if (!exportModsState) return;
-    const { instance, rows } = exportModsState;
-    const selected = rows.filter(r => r.checkbox.checked);
-    if (selected.length === 0) {
-      showToast('Select at least one mod to export.', 'warning', 'Nothing selected');
-      return;
-    }
-
-    const safeName = (instance.name || instance.version_id || 'instance').replace(/[\\/:*?"<>|]/g, '_');
-    let savePath;
-    try {
-      savePath = await window.__TAURI__.dialog.save({
-        title: 'Save Mod List As',
-        defaultPath: `${safeName}_mods.json`,
-        filters: [{ name: 'JSON Files', extensions: ['json'] }],
-      });
-    } catch (e) {
-      showToast('Failed to open save dialog: ' + e, 'error');
-      return;
-    }
-    if (!savePath) return;
-    if (!savePath.toLowerCase().endsWith('.json')) savePath += '.json';
-
-    const loaderStr = (instance.loader && instance.loader !== 'vanilla') ? instance.loader.toUpperCase() : 'VANILLA';
-    const root = {
-      launcherVersion: 'Zero Launcher',
-      instanceName: instance.name || instance.version_id,
-      mcVersion: instance.minecraft_version,
-      modLoader: loaderStr,
-    };
-    if (instance.loader_version && instance.loader_version !== 'latest') root.modLoaderVersion = instance.loader_version;
-    root.mods = selected.map(r => {
-      const m = { name: r.name, fileName: r.fileName };
-      if (r.modrinthId) {
-        m.modrinthId = r.modrinthId;
-        m.modrinthUrl = `https://modrinth.com/mod/${r.modrinthId}`;
+  if (noneBtn) {
+    noneBtn.addEventListener("click", () => {
+      if (!_exportModsCtx) return;
+      for (const r of _exportModsCtx.rows) {
+        if (!r.rowEl.classList.contains("hidden")) r.checkbox.checked = false;
       }
-      return m;
+      _emUpdateCount();
     });
+  }
 
-    try {
-      await api.exportModsList(savePath, JSON.stringify(root, null, 2));
-      showToast(`Exported ${selected.length} mod(s) to ${savePath.split(/[/\\]/).pop()}`, 'success', 'Mods exported');
-      closeExportModsOverlay();
-    } catch (e) {
-      showToast('Failed to export mods list: ' + e, 'error');
-    }
-  });
+  if (searchEl) {
+    searchEl.addEventListener("input", () => {
+      if (!_exportModsCtx) return;
+      const q = searchEl.value.trim().toLowerCase();
+      for (const r of _exportModsCtx.rows) {
+        const match = !q || r.name.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
+        r.rowEl.classList.toggle("hidden", !match);
+      }
+    });
+  }
+
+  if (confirmBtn) {
+    confirmBtn.addEventListener("click", async () => {
+      if (!_exportModsCtx) return;
+      const { instance, rows } = _exportModsCtx;
+      const selected = rows.filter(r => r.checkbox.checked);
+      if (selected.length === 0) return;
+
+      const safeName = (instance.name || instance.version_id || "instance").replace(/[\\/:*?"<>|]/g, "_");
+      let savePath;
+      try {
+        savePath = await window.__TAURI__.dialog.save({
+          title: "Save Mod List As",
+          defaultPath: `${safeName}_mods.json`,
+          filters: [{ name: "JSON Files", extensions: ["json"] }],
+        });
+      } catch (e) {
+        showToast("Failed to open save dialog: " + e, "error");
+        return;
+      }
+      if (!savePath) return;
+      if (!savePath.toLowerCase().endsWith(".json")) savePath += ".json";
+
+      const loaderStr = (instance.loader && instance.loader !== "vanilla") ? instance.loader.toUpperCase() : "VANILLA";
+      const root = {
+        launcherVersion: "Zero Launcher",
+        instanceName: instance.name || instance.version_id,
+        mcVersion: instance.minecraft_version,
+        modLoader: loaderStr,
+      };
+      if (instance.loader_version && instance.loader_version !== "latest") {
+        root.modLoaderVersion = instance.loader_version;
+      }
+      root.mods = selected.map(r => {
+        const m = { name: r.name, fileName: r.fileName };
+        if (r.modrinthId) {
+          m.modrinthId = r.modrinthId;
+          m.modrinthUrl = `https://modrinth.com/mod/${r.modrinthId}`;
+        }
+        return m;
+      });
+
+      try {
+        await api.exportModsList(savePath, JSON.stringify(root, null, 2));
+        showToast(`Exported ${selected.length} mod(s) to ${savePath.split(/[/\\]/).pop()}`, "success", "Mods exported");
+        closeExportModsOverlay();
+      } catch (e) {
+        showToast("Failed to export mods list: " + e, "error");
+      }
+    });
+  }
 }
 
-// ── Import Mods overlay ──
-let importModsState = null; // { targetInstance, rows: [{name, modrinthId, checkbox, statusEl, cardEl}] }
 
-function updateImportModsCounter() {
-  const counter = document.getElementById('import-mods-selected-counter');
-  if (!counter || !importModsState) return;
-  const total = importModsState.rows.length;
-  const selected = importModsState.rows.filter(r => r.checkbox.checked && !r.checkbox.disabled).length;
-  counter.textContent = `${selected} of ${total} selected`;
+// ── Import Mods (rebuilt) ──
+let _importModsCtx = null;
+
+function _imEscape(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-function setImportModStatus(row, status, label) {
-  row.statusEl.className = 'import-mod-status-pill ' + status;
-  row.statusEl.textContent = label;
+function _imTargetDir(inst) {
+  if (typeof getModsTargetDirectory === 'function') {
+    const d = getModsTargetDirectory();
+    if (d) return d;
+  }
+  if (inst && inst.game_dir) {
+    const sep = inst.game_dir.includes('\\') ? '\\' : '/';
+    return inst.game_dir.replace(/[\\/]+$/, '') + sep + 'mods';
+  }
+  return '';
+}
+
+function _imSetBadge(row, kind, text) {
+  if (!row || !row.badgeEl) return;
+  row.badgeEl.className = 'im-badge' + (kind ? ` is-${kind}` : '');
+  row.badgeEl.textContent = text;
+}
+
+function _imUpdateCount() {
+  const countEl = document.getElementById('import-mods-count');
+  const confirmBtn = document.getElementById('btn-import-mods-confirm');
+  if (!countEl || !_importModsCtx) return;
+  const checked = _importModsCtx.rows.filter(r => r.checkbox.checked && !r.checkbox.disabled).length;
+  countEl.textContent = `${checked} selected`;
+  if (confirmBtn && !_importModsCtx.busy) {
+    confirmBtn.disabled = checked === 0;
+  }
+}
+
+function _imExtractModrinthId(entry) {
+  if (entry.modrinthId && typeof entry.modrinthId === 'string') return entry.modrinthId.trim();
+  if (entry.modrinthUrl && typeof entry.modrinthUrl === 'string') {
+    const m = entry.modrinthUrl.match(/modrinth\.com\/(?:mod|project)\/([^/?#]+)/i);
+    if (m) return m[1];
+  }
+  return '';
 }
 
 async function startImportMods() {
-  const inst = getModsTargetInstance();
-  if (!inst) {
-    showToast('Select a target instance first', 'error', 'No instance');
+  const target = getModsTargetInstance();
+  if (!target) {
+    showToast('Select an instance first before importing mods.', 'warning', 'No instance');
     return;
   }
 
@@ -12702,343 +12757,296 @@ async function startImportMods() {
       filters: [{ name: 'JSON Files', extensions: ['json'] }],
     });
   } catch (e) {
-    showToast('Failed to open file dialog: ' + e, 'error');
+    showToast('Could not open file picker: ' + e, 'error');
     return;
   }
-  if (!filePath) return;
+  if (!filePath || typeof filePath !== 'string') return;
 
-  let root;
+  let raw;
   try {
-    const content = await api.readModsListFile(filePath);
-    root = JSON.parse(content.replace(/^\uFEFF/, ''));
+    raw = await api.readModsListFile(filePath);
   } catch (e) {
-    showToast('Could not parse mod list: ' + e, 'error', 'Invalid file');
+    showToast('Could not read file: ' + e, 'error');
     return;
   }
 
-  openImportModsOverlay(inst, root, filePath.split(/[/\\]/).pop());
-}
-
-// Accepts the same ID spellings as preset JSON (modrinthId / modrinth_id),
-// and falls back to the ID or slug inside a Modrinth project link.
-function importModProjectId(mod) {
-  const id = mod.modrinthId || mod.modrinth_id;
-  if (id) return id;
-  const url = mod.modrinthUrl || mod.modrinth_url || '';
-  const match = String(url).match(/modrinth\.com\/(?:mod|project|plugin|datapack)\/([^/?#]+)/i);
-  return match ? match[1] : null;
-}
-
-// Same folder the Mods tab lists: the instance's own directory, else the
-// launcher's game directory.
-function importModsDirectory(inst) {
-  return (inst.directory || '').trim() || ((settings && settings.game_directory) || '').trim();
-}
-
-// For entries with no Modrinth ID: search by name, but only accept a project
-// that has published a file with exactly the exported file name.
-async function findImportModProjectId(name, fileName) {
-  if (!fileName) return null;
-  const wanted = fileName.replace(/\.disabled$/i, '').toLowerCase();
-  const stem = wanted.replace(/\.jar$/, '').split(/[-_+ ](?=v?\d|mc\d|fabric|forge|neoforge|quilt)/)[0];
-  const queries = [...new Set([name, stem].filter(Boolean))];
-  for (const query of queries) {
-    const result = await api.discoverSearch(query, 'mod', null, null, null, null, null, false, 1, 5, 'modrinth');
-    for (const hit of (result && result.hits) || []) {
-      const versions = await api.discoverGetVersions(hit.project_id, null, null);
-      if ((versions || []).some(v => (v.files || []).some(f => f.filename.toLowerCase() === wanted))) {
-        return hit.project_id;
-      }
-    }
-  }
-  return null;
-}
-
-// A lookup that never answers must fail visibly instead of sitting on "Importing".
-function importModsTimeout(promise, ms, what) {
-  let timer;
-  const limit = new Promise((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms);
-  });
-  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
-}
-
-function openImportModsOverlay(targetInstance, root, fileName) {
-  importModsState = { targetInstance, rows: [] };
-
-  const titleEl = document.getElementById('import-mods-title');
-  if (titleEl) {
-    titleEl.textContent = `Import Mods — ${fileName}`;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    showToast('The selected file is not valid JSON.', 'error', 'Invalid file');
+    return;
   }
 
-  const srcInstance = root.instanceName || 'Unknown';
-  const srcVersion = root.mcVersion || '?';
-  const srcLoader = root.modLoader || 'VANILLA';
-  const srcLoaderVer = root.modLoaderVersion || '';
-  const targetLoaderStr = (targetInstance.loader && targetInstance.loader !== 'vanilla') ? targetInstance.loader.toUpperCase() : 'VANILLA';
+  if (!parsed || !Array.isArray(parsed.mods) || parsed.mods.length === 0) {
+    showToast('No mods found in the selected JSON file.', 'warning', 'Empty list');
+    return;
+  }
 
-  const info = document.getElementById('import-mods-info');
-  if (info) {
-    info.innerHTML = `
-      <div class="import-mods-meta-row">
-        <div class="import-mods-meta-col">
-          <span class="import-mods-tag source">File Source</span>
-          <strong>${discoverEscape(srcInstance)}</strong>
-          <span style="opacity:0.75;">(MC ${discoverEscape(srcVersion)}, ${discoverEscape(srcLoader)}${srcLoaderVer ? ' ' + discoverEscape(srcLoaderVer) : ''})</span>
-        </div>
-        <div class="import-mods-arrow">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-        </div>
-        <div class="import-mods-meta-col">
-          <span class="import-mods-tag target">Target</span>
-          <strong>${discoverEscape(targetInstance.name || targetInstance.version_id)}</strong>
-          <span style="opacity:0.75;">(MC ${discoverEscape(targetInstance.minecraft_version || '?')}, ${discoverEscape(targetLoaderStr)})</span>
-        </div>
+  openImportModsOverlay(target, parsed, filePath.split(/[/\\]/).pop());
+}
+
+function openImportModsOverlay(targetInstance, data, fileName) {
+  const overlay = document.getElementById('import-mods-overlay');
+  const summaryEl = document.getElementById('import-mods-summary');
+  const listEl = document.getElementById('import-mods-list');
+  const searchEl = document.getElementById('import-mods-search');
+  const progressEl = document.getElementById('import-mods-progress');
+  const progressBar = document.getElementById('import-mods-progress-bar');
+  const progressPct = document.getElementById('import-mods-progress-pct');
+  const confirmBtn = document.getElementById('btn-import-mods-confirm');
+  if (!overlay || !listEl) return;
+
+  const srcName = data.instanceName || fileName || 'Export file';
+  const srcMeta = [data.mcVersion, data.modLoader].filter(Boolean).join(' · ') || 'Unknown';
+  const dstName = targetInstance.name || targetInstance.version_id;
+  const dstMeta = [targetInstance.minecraft_version, (targetInstance.loader || 'vanilla').toUpperCase()].join(' · ');
+
+  if (summaryEl) {
+    summaryEl.innerHTML = `
+      <div class="im-summary-side">
+        <span class="im-summary-label">Source</span>
+        <span class="im-summary-value">${_imEscape(srcName)}</span>
+        <span class="im-summary-meta">${_imEscape(srcMeta)}</span>
+      </div>
+      <div class="im-summary-arrow" aria-hidden="true">→</div>
+      <div class="im-summary-side">
+        <span class="im-summary-label">Target</span>
+        <span class="im-summary-value">${_imEscape(dstName)}</span>
+        <span class="im-summary-meta">${_imEscape(dstMeta)}</span>
       </div>
     `;
   }
 
-  const list = document.getElementById('import-mods-list');
-  list.innerHTML = '';
-  const searchInput = document.getElementById('import-mods-search');
-  if (searchInput) searchInput.value = '';
-
-  const mods = Array.isArray(root.mods) ? root.mods : [];
-  mods.forEach(mod => {
-    const name = mod.name || 'Unknown mod';
-    const modrinthId = importModProjectId(mod);
-
-    const row = document.createElement('div');
-    const modFile = mod.fileName || mod.file_name || null;
-    const usable = !!(modrinthId || modFile);
-    row.className = 'import-mod-card-row' + (usable ? ' is-checked' : ' disabled');
-
-    const checkLabel = document.createElement('label');
-    checkLabel.className = 'import-mod-check-wrap';
-
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = usable;
-    cb.disabled = !usable;
-    checkLabel.appendChild(cb);
-
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'import-mod-name';
-    nameSpan.textContent = name;
-    checkLabel.appendChild(nameSpan);
-
-    row.appendChild(checkLabel);
-
-    const statusEl = document.createElement('span');
-    statusEl.className = 'import-mod-status-pill';
-    row.appendChild(statusEl);
-
-    const rowObj = { name, modrinthId, fileName: modFile, checkbox: cb, statusEl, cardEl: row };
-
-    cb.addEventListener('change', () => {
-      row.classList.toggle('is-checked', cb.checked);
-      updateImportModsCounter();
-    });
-
-    if (!usable) {
-      setImportModStatus(rowObj, 'skipped', 'No link or file name');
-    } else {
-      setImportModStatus(rowObj, 'waiting', modrinthId ? 'Ready' : 'Will search by file name');
-    }
-    importModsState.rows.push(rowObj);
-    list.appendChild(row);
-  });
-
-  updateImportModsCounter();
-
-  // Search filter
-  if (searchInput) {
-    searchInput.oninput = () => {
-      const q = searchInput.value.trim().toLowerCase();
-      importModsState.rows.forEach(r => {
-        const matches = !q || r.name.toLowerCase().includes(q);
-        r.cardEl.style.display = matches ? '' : 'none';
-      });
-    };
+  if (searchEl) searchEl.value = '';
+  if (progressEl) progressEl.classList.add('hidden');
+  if (progressBar) progressBar.style.width = '0%';
+  if (progressPct) progressPct.textContent = '0%';
+  if (confirmBtn) {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = 'Import Selected';
   }
 
-  const progress = document.getElementById('import-mods-progress');
-  if (progress) progress.classList.add('hidden');
-  const progressBar = document.getElementById('import-mods-progress-bar');
-  if (progressBar) progressBar.style.width = '0%';
-  const progressPct = document.getElementById('import-mods-progress-pct');
-  if (progressPct) progressPct.textContent = '0%';
+  listEl.innerHTML = '';
+  const rows = [];
 
-  const confirmBtn = document.getElementById('btn-import-mods-confirm');
-  confirmBtn.disabled = false;
-  confirmBtn.innerHTML = `
-    <svg viewBox="0 0 24 24" fill="none" width="14" height="14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><path d="M12 3v12"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-    Import Selected
-  `;
+  for (const entry of data.mods) {
+    const name = String(entry.name || entry.fileName || 'Unknown mod').trim();
+    const modFile = String(entry.fileName || '').trim();
+    const modrinthId = _imExtractModrinthId(entry);
+    const canImport = Boolean(modrinthId || modFile || name);
 
-  document.getElementById('import-mods-overlay').classList.remove('hidden');
+    const rowEl = document.createElement('div');
+    rowEl.className = 'im-row' + (canImport ? '' : ' is-disabled');
 
-  // Mark mods already installed in the target instance
-  gatherModsForDirectory(importModsDirectory(targetInstance)).then(async (existing) => {
-    if (!importModsState || importModsState.targetInstance !== targetInstance) return;
-    const fileNames = new Set((existing || []).map(m => (m.path || '').split(/[/\\]/).pop().toLowerCase()));
-    const withHash = (existing || []).filter(m => m.sha1);
-    let lookup = {};
-    try { lookup = await api.identifyModsByHash(withHash.map(m => m.sha1)); }
-    catch (e) { console.warn('[import] hash lookup failed', e); }
-    const installedIds = new Set(Object.values(lookup).map(v => v && v.project_id).filter(Boolean));
-    importModsState.rows.forEach(r => {
-      const haveFile = r.fileName && fileNames.has(r.fileName.toLowerCase());
-      if (!haveFile && !installedIds.has(r.modrinthId)) return;
-      r.checkbox.checked = false;
-      r.checkbox.disabled = true;
-      r.cardEl.classList.remove('is-checked');
-      r.cardEl.classList.add('disabled');
-      setImportModStatus(r, 'already_installed', 'Already installed');
-    });
-    updateImportModsCounter();
-  }).catch(() => {});
+    const label = document.createElement('label');
+    label.className = 'im-row-label';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = canImport;
+    checkbox.disabled = !canImport;
+
+    const textWrap = document.createElement('span');
+    textWrap.className = 'im-row-text';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'im-row-name';
+    nameEl.textContent = name;
+    textWrap.appendChild(nameEl);
+
+    if (modFile && modFile !== name) {
+      const fileEl = document.createElement('span');
+      fileEl.className = 'im-row-file';
+      fileEl.textContent = modFile;
+      textWrap.appendChild(fileEl);
+    }
+
+    label.appendChild(checkbox);
+    label.appendChild(textWrap);
+
+    const badgeEl = document.createElement('span');
+    badgeEl.className = 'im-badge';
+
+    rowEl.appendChild(label);
+    rowEl.appendChild(badgeEl);
+    listEl.appendChild(rowEl);
+
+    const rowObj = { name, fileName: modFile, modrinthId, rowEl, checkbox, badgeEl };
+    checkbox.addEventListener('change', _imUpdateCount);
+    _imSetBadge(rowObj, canImport ? '' : 'warn', canImport ? (modrinthId ? 'Ready' : 'Search') : 'No info');
+    rows.push(rowObj);
+  }
+
+  _importModsCtx = { targetInstance, rows, busy: false };
+  _imUpdateCount();
+  overlay.classList.remove('hidden');
+
+  const dir = _imTargetDir(targetInstance);
+  if (dir && typeof gatherModsForDirectory === 'function') {
+    gatherModsForDirectory(dir).then(existing => {
+      if (!_importModsCtx || _importModsCtx.targetInstance !== targetInstance) return;
+      const existingNames = new Set((existing || []).map(m => String(m.name || m.file_name || '').toLowerCase()));
+      const existingFiles = new Set((existing || []).map(m => String(m.file_name || '').toLowerCase()));
+      for (const r of _importModsCtx.rows) {
+        const hit = (r.fileName && existingFiles.has(r.fileName.toLowerCase()))
+          || existingNames.has(r.name.toLowerCase());
+        if (hit) {
+          r.checkbox.checked = false;
+          r.checkbox.disabled = true;
+          r.rowEl.classList.add('is-disabled');
+          _imSetBadge(r, 'ok', 'Installed');
+        }
+      }
+      _imUpdateCount();
+    }).catch(() => {});
+  }
 }
 
 function closeImportModsOverlay() {
-  document.getElementById('import-mods-overlay').classList.add('hidden');
-  importModsState = null;
+  const overlay = document.getElementById('import-mods-overlay');
+  if (overlay) overlay.classList.add('hidden');
+  _importModsCtx = null;
+}
+
+async function _imSearchProjectId(name, fileName) {
+  const query = (name || fileName || '').replace(/\.jar$/i, '').replace(/[-_]+/g, ' ').trim();
+  if (!query || !api.discoverSearch) return '';
+  try {
+    const res = await api.discoverSearch(query, 'mod', null, null, null, null, null, false, 0, 5, 'modrinth');
+    const hits = (res && (res.hits || res.results || res)) || [];
+    if (Array.isArray(hits) && hits.length > 0) {
+      return hits[0].project_id || hits[0].id || '';
+    }
+  } catch {
+    return '';
+  }
+  return '';
 }
 
 function initImportModsOverlayEvents() {
-  document.getElementById('btn-close-import-mods').addEventListener('click', closeImportModsOverlay);
+  const closeBtn = document.getElementById('btn-close-import-mods');
   const cancelBtn = document.getElementById('btn-cancel-import-mods');
+  const allBtn = document.getElementById('btn-import-mods-all');
+  const noneBtn = document.getElementById('btn-import-mods-none');
+  const searchEl = document.getElementById('import-mods-search');
+  const confirmBtn = document.getElementById('btn-import-mods-confirm');
+
+  if (closeBtn) closeBtn.addEventListener('click', closeImportModsOverlay);
   if (cancelBtn) cancelBtn.addEventListener('click', closeImportModsOverlay);
-  document.getElementById('btn-import-mods-select-all').addEventListener('click', () => {
-    if (!importModsState) return;
-    importModsState.rows.forEach(r => {
-      if (!r.checkbox.disabled) {
-        r.checkbox.checked = true;
-        r.cardEl.classList.add('is-checked');
+
+  if (allBtn) {
+    allBtn.addEventListener('click', () => {
+      if (!_importModsCtx) return;
+      for (const r of _importModsCtx.rows) {
+        if (!r.checkbox.disabled && !r.rowEl.classList.contains('hidden')) r.checkbox.checked = true;
+      }
+      _imUpdateCount();
+    });
+  }
+
+  if (noneBtn) {
+    noneBtn.addEventListener('click', () => {
+      if (!_importModsCtx) return;
+      for (const r of _importModsCtx.rows) {
+        if (!r.checkbox.disabled && !r.rowEl.classList.contains('hidden')) r.checkbox.checked = false;
+      }
+      _imUpdateCount();
+    });
+  }
+
+  if (searchEl) {
+    searchEl.addEventListener('input', () => {
+      if (!_importModsCtx) return;
+      const q = searchEl.value.trim().toLowerCase();
+      for (const r of _importModsCtx.rows) {
+        const match = !q || r.name.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
+        r.rowEl.classList.toggle('hidden', !match);
       }
     });
-    updateImportModsCounter();
-  });
-  document.getElementById('btn-import-mods-select-none').addEventListener('click', () => {
-    if (!importModsState) return;
-    importModsState.rows.forEach(r => {
-      r.checkbox.checked = false;
-      r.cardEl.classList.remove('is-checked');
-    });
-    updateImportModsCounter();
-  });
-  document.getElementById('btn-import-mods-confirm').addEventListener('click', async () => {
-    if (!importModsState) return;
-    const { targetInstance, rows } = importModsState;
-    const selected = rows.filter(r => r.checkbox.checked && !r.checkbox.disabled);
-    if (selected.length === 0) {
-      showToast('No downloadable mods selected.', 'warning', 'Nothing to import');
-      return;
-    }
+  }
 
-    const confirmBtn = document.getElementById('btn-import-mods-confirm');
-    confirmBtn.disabled = true;
-    confirmBtn.textContent = 'Importing…';
-    const progress = document.getElementById('import-mods-progress');
-    const progressLabel = document.getElementById('import-mods-progress-label');
-    const progressBar = document.getElementById('import-mods-progress-bar');
-    const progressPct = document.getElementById('import-mods-progress-pct');
-    if (progress) progress.classList.remove('hidden');
+  if (confirmBtn) {
+    confirmBtn.addEventListener('click', async () => {
+      if (!_importModsCtx || _importModsCtx.busy) return;
+      const { targetInstance, rows } = _importModsCtx;
+      const selected = rows.filter(r => r.checkbox.checked && !r.checkbox.disabled);
+      if (selected.length === 0) return;
 
-    const dlId = `import-mods-${targetInstance.version_id}-${Date.now()}`;
-    const directory = importModsDirectory(targetInstance);
-    const loader = (targetInstance.loader && targetInstance.loader !== 'vanilla') ? targetInstance.loader : null;
-    const mcVersion = targetInstance.minecraft_version;
+      _importModsCtx.busy = true;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Importing…';
 
-    if (dlWidgetGeneric) {
-      dlWidgetGeneric.begin(dlId, `Importing mods into ${targetInstance.name || targetInstance.version_id}`, `0 / ${selected.length} mods`, { determinate: true, icon: 'mod' });
-      dlWidgetGeneric.seedFiles(dlId, selected.map(r => r.name));
-    }
-    const cancelled = () => dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId);
+      const progressEl = document.getElementById('import-mods-progress');
+      const progressLabel = document.getElementById('import-mods-progress-label');
+      const progressBar = document.getElementById('import-mods-progress-bar');
+      const progressPct = document.getElementById('import-mods-progress-pct');
+      if (progressEl) progressEl.classList.remove('hidden');
 
-    selected.forEach(r => setImportModStatus(r, 'waiting', 'Queued'));
+      const loader = (targetInstance.loader && targetInstance.loader !== 'vanilla') ? targetInstance.loader : 'fabric';
+      const mcVersion = targetInstance.minecraft_version;
+      const directory = _imTargetDir(targetInstance);
 
-    let installedCount = 0;
-    let failedCount = 0;
-    let wasCancelled = false;
-    let settledCount = 0;
+      let done = 0;
+      let ok = 0;
+      let failed = 0;
 
-    await runWithConcurrency(selected, getDownloadConcurrency(), async (r) => {
-      if (cancelled()) { wasCancelled = true; setImportModStatus(r, 'skipped', 'Cancelled'); return; }
-
-      if (dlWidgetGeneric) {
-        dlWidgetGeneric.update(dlId, null, `Looking up ${r.name}… (${settledCount} / ${selected.length} done)`, Math.round((settledCount / selected.length) * 100));
-      }
-
-      try {
-        if (!r.modrinthId) {
-          setImportModStatus(r, 'downloading', 'Searching Modrinth…');
-          r.modrinthId = await importModsTimeout(findImportModProjectId(r.name, r.fileName), 150000, 'Search');
+      for (const r of selected) {
+        try {
+          if (!r.modrinthId) {
+            _imSetBadge(r, 'busy', 'Searching…');
+            r.modrinthId = await _imSearchProjectId(r.name, r.fileName);
+          }
+          if (!r.modrinthId) {
+            failed++;
+            _imSetBadge(r, 'err', 'Not found');
+          } else {
+            _imSetBadge(r, 'busy', 'Resolving…');
+            const info = await resolvePresetModDownload(r.modrinthId, loader, mcVersion);
+            if (!info || !info.url) {
+              failed++;
+              _imSetBadge(r, 'err', 'No version');
+            } else {
+              _imSetBadge(r, 'busy', 'Installing…');
+              await api.discoverDownload(directory, 'mod', info.url, info.file_name || r.fileName || `${r.name}.jar`, null);
+              ok++;
+              r.checkbox.checked = false;
+              r.checkbox.disabled = true;
+              r.rowEl.classList.add('is-disabled');
+              _imSetBadge(r, 'ok', 'Installed');
+            }
+          }
+        } catch (e) {
+          failed++;
+          _imSetBadge(r, 'err', 'Failed');
+          console.error('Import mod failed:', r.name, e);
         }
-        if (!r.modrinthId) {
-          failedCount++;
-          setImportModStatus(r, 'failed', 'Not found on Modrinth');
-          return;
-        }
-        setImportModStatus(r, 'downloading', 'Finding version…');
-        const urlInfo = await importModsTimeout(resolvePresetModDownload(r.modrinthId, loader, mcVersion), 150000, 'Version lookup');
-        if (cancelled()) { wasCancelled = true; setImportModStatus(r, 'skipped', 'Cancelled'); return; }
-        if (!urlInfo) {
-          failedCount++;
-          setImportModStatus(r, 'failed', 'No compatible version found');
-          return;
-        }
-        setImportModStatus(r, 'downloading', 'Downloading…');
-        await trackedDiscoverDownload(directory, 'mod', urlInfo.url, urlInfo.file_name, dlId, r.name);
-        installedCount++;
-        r.checkbox.checked = false;
-        r.checkbox.disabled = true;
-        setImportModStatus(r, 'installed', 'Downloaded');
-      } catch (e) {
-        if (cancelled() || String(e).toLowerCase().includes('cancel')) {
-          wasCancelled = true;
-          setImportModStatus(r, 'skipped', 'Cancelled');
-        } else {
-          console.warn('[import] failed', r.name, e);
-          failedCount++;
-          setImportModStatus(r, 'failed', String(e));
-        }
-      } finally {
-        settledCount++;
-        const pct = Math.round((settledCount / selected.length) * 100);
-        if (progressLabel) progressLabel.textContent = `Importing (${settledCount} / ${selected.length})…`;
+
+        done++;
+        const pct = Math.round((done / selected.length) * 100);
+        if (progressLabel) progressLabel.textContent = `Imported ${done} / ${selected.length}`;
         if (progressBar) progressBar.style.width = `${pct}%`;
         if (progressPct) progressPct.textContent = `${pct}%`;
-        if (dlWidgetGeneric) {
-          dlWidgetGeneric.update(dlId, null, `${settledCount} / ${selected.length} mods`, pct);
-        }
       }
-    });
 
-    if (dlWidgetGeneric) {
-      dlWidgetGeneric.update(dlId, null, `${installedCount} / ${selected.length} mods`, 100);
-      dlWidgetGeneric.end(dlId, !wasCancelled && failedCount === 0, wasCancelled ? 'Cancelled' : undefined);
-    }
+      if (typeof loadModInstances === 'function') {
+        loadModInstances().then(() => (typeof loadMods === 'function' ? loadMods() : null)).catch(() => {});
+      }
 
-    if (wasCancelled) {
-      showToast('Mod import cancelled', 'info', 'Cancelled');
-    } else {
-      let msg = `Installed ${installedCount} of ${selected.length} mod(s).`;
-      if (failedCount > 0) msg += `\n${failedCount} failed. The reason is shown next to each mod.`;
-      if (failedCount === 0) {
-        showToast(msg, 'success', 'Import complete');
+      if (failed === 0) {
+        showToast(`Installed ${ok} mod(s) successfully.`, 'success', 'Import complete');
+        setTimeout(closeImportModsOverlay, 800);
       } else {
-        showToast(msg, 'warning', 'Import finished with issues');
+        showToast(`Installed ${ok} mod(s), ${failed} failed.`, 'warning', 'Import finished');
       }
-    }
 
-    loadModInstances().then(() => loadMods()).catch(() => {});
-    confirmBtn.disabled = false;
-    confirmBtn.textContent = 'Import Selected';
-    // Stay open after failures so the reasons can be read and retried.
-    if (failedCount === 0) setTimeout(closeImportModsOverlay, wasCancelled ? 300 : 900);
-  });
+      if (_importModsCtx) _importModsCtx.busy = false;
+      confirmBtn.textContent = 'Import Selected';
+      _imUpdateCount();
+    });
+  }
 }
+
 
 function initDiscoverTabIfNeeded() {
   if (!discoverState.loaded) {

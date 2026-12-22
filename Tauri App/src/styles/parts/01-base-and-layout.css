@@ -170,6 +170,15 @@ input, textarea, select, [contenteditable="true"] {
   isolation: isolate;
 }
 
+/* App window corners: always square, unaffected by the corners setting */
+html,
+body,
+#app,
+#bg-container,
+#startup-splash-screen {
+  border-radius: 0 !important;
+}
+
 /* Fullscreen / Maximized state: square corners */
 .is-maximized,
 .is-maximized html,
@@ -1038,12 +1047,9 @@ select.input-field option { background: var(--bg-darker); color: var(--text); }
 .btn-pill-import { background: rgba(245,158,11,0.16); color: #f59e0b; }
 .btn-pill-import:hover { background: rgba(245,158,11,0.28); }
 .export-mods-accent { color: #06b6d4; }
-.import-mods-accent { color: #f59e0b; }
 .export-mods-accent-btn { background: #06b6d4; }
 .export-mods-accent-btn:hover { background: #0891b2; }
-.import-mods-accent-btn { background: #f59e0b; }
-.import-mods-accent-btn:hover { background: #d97706; }
-.export-mods-mod-link, .import-mods-mod-link {
+.export-mods-mod-link {
   font-size: 10px;
   color: rgba(6,182,212,0.7);
   margin-left: 8px;
@@ -1066,8 +1072,7 @@ select.input-field option { background: var(--bg-darker); color: var(--text); }
   height: 32px;
 }
 .btn-pill-icon-only .btn-pill-icon { width: 16px; height: 16px; }
-#export-mods-title .btn-pill-icon,
-#import-mods-title .btn-pill-icon {
+#export-mods-title .btn-pill-icon {
   width: 18px;
   height: 18px;
   vertical-align: -3px;
