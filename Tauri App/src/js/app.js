@@ -8020,6 +8020,7 @@ function setUpdateButtonsBusy(busy) {
   const checkBtn = document.getElementById('btn-check-updates');
   if (checkBtn) checkBtn.disabled = busy;
   refreshUpdateAllButton();
+  updateDeleteSelectedState();
 }
 
 // Pending updates for the current grid, minus anything the modpack itself
@@ -8164,6 +8165,7 @@ function refreshUpdateButtonsOnVisibleCards() {
     card.classList.toggle('mod-update-glow', hasUpdate);
   });
   refreshUpdateAllButton();
+  updateDeleteSelectedState();
 }
 
 // Checks mod updates for the currently selected/targeted instance only —
@@ -8693,7 +8695,82 @@ function updateDeleteSelectedState() {
   if (!grid || !deleteSelectedBtn) return;
   const selected = grid.querySelectorAll('.mod-card.selected, .screenshot-card.selected').length;
   deleteSelectedBtn.classList.toggle('hidden', selected === 0);
-  deleteSelectedBtn.textContent = `Delete Selected (${selected})`;
+  // Leave the dock's contents as they are while it animates out.
+  if (selected === 0) return;
+  deleteSelectedBtn.textContent = 'Delete';
+  const countLabel = document.getElementById('mods-selection-count');
+  if (countLabel) countLabel.textContent = `${selected} selected`;
+
+  const checkBtn = document.getElementById('btn-check-selected-mods');
+  const updateBtn = document.getElementById('btn-update-selected-mods');
+  if (!checkBtn || !updateBtn) return;
+  const paths = getSelectedUpdatablePaths();
+  const pending = paths.filter(p => modUpdateInfo.has(p)).length;
+  checkBtn.classList.toggle('hidden', paths.length === 0);
+  checkBtn.disabled = modsUpdateCheckBusy;
+  checkBtn.textContent = '⟳ Check updates';
+  updateBtn.classList.toggle('hidden', pending === 0);
+  updateBtn.disabled = modsUpdateCheckBusy;
+  updateBtn.textContent = `⬆ Update (${pending})`;
+}
+
+// Selected mod/pack cards that may be checked or updated (modpack-managed
+// files are left alone, same as Update All).
+function getSelectedUpdatablePaths() {
+  return Array.from(document.querySelectorAll('#mods-grid .mod-card.selected'))
+    .map(card => card.dataset.path)
+    .filter(p => p && !isModpackManagedPath(p));
+}
+
+// Checks only the given files and merges the result into what's already
+// known, so other cards keep their pending updates.
+async function checkUpdatesForPaths(paths) {
+  if (!paths.length) return;
+  if (modsUpdateCheckBusy) { showToast('An update check or download is already running', 'info'); return; }
+  const type = activeContentType;
+  const instance = getModsTargetInstance();
+  const directory = getModsTargetDirectory();
+  const key = modsCacheKey(instance, directory, type);
+  setUpdateButtonsBusy(true);
+  showToast('Checking for updates…', 'info');
+  try {
+    const up = await checkUpdatesForContent(directory, instance, type, new Set(paths));
+    const map = new Map(modUpdateInfoByDir.get(key) || []);
+    paths.forEach(p => map.delete(p));
+    up.forEach(u => { if (u.mod && u.mod.path) map.set(u.mod.path, u); });
+    modUpdateInfoByDir.set(key, map);
+    if (modsCacheKey(getModsTargetInstance(), getModsTargetDirectory(), activeContentType) === key) {
+      modUpdateInfo = map;
+      refreshUpdateButtonsOnVisibleCards();
+    }
+    showToast(up.length === 0 ? 'No updates found' : `${up.length} update(s) available`, up.length === 0 ? 'success' : 'info');
+  } catch (e) {
+    showToast('Update check failed: ' + e, 'error');
+  } finally {
+    setUpdateButtonsBusy(false);
+  }
+}
+
+async function updateSelectedContent() {
+  if (modsUpdateCheckBusy) return;
+  const ups = getSelectedUpdatablePaths().map(p => modUpdateInfo.get(p)).filter(u => u && u.file);
+  if (!ups.length) return;
+  setUpdateButtonsBusy(true);
+  const dlId = genDlId('mods-update-selected');
+  if (dlWidgetGeneric) dlWidgetGeneric.begin(dlId, 'Downloading…', `Updating ${ups.length} item${ups.length === 1 ? '' : 's'}…`, { icon: 'update' });
+  let updated = 0;
+  try {
+    updated = await runUpdateAll(ups, dlId);
+    const failed = ups.length - updated;
+    if (updated > 0) showToast(`Updated ${updated} item${updated === 1 ? '' : 's'}` + (failed > 0 ? `, ${failed} failed` : ''), failed > 0 ? 'warning' : 'success');
+    else if (!(dlWidgetGeneric && dlWidgetGeneric.isCancelled(dlId))) showToast('Update failed', 'error');
+    await loadMods({ keepCards: true });
+  } catch (e) {
+    showToast('Update failed: ' + e, 'error');
+  } finally {
+    if (dlWidgetGeneric) dlWidgetGeneric.end(dlId, updated > 0, updated > 0 ? `Updated ${updated}` : undefined);
+    setUpdateButtonsBusy(false);
+  }
 }
 
 function updateModsCount() {
@@ -10545,6 +10622,17 @@ function initMods() {
     });
   }
 
+  const checkSelectedBtn = document.getElementById('btn-check-selected-mods');
+  if (checkSelectedBtn) checkSelectedBtn.addEventListener('click', () => checkUpdatesForPaths(getSelectedUpdatablePaths()));
+  const updateSelectedBtn = document.getElementById('btn-update-selected-mods');
+  if (updateSelectedBtn) updateSelectedBtn.addEventListener('click', () => updateSelectedContent());
+
+  const clearSelectionBtn = document.getElementById('btn-clear-selection');
+  if (clearSelectionBtn) clearSelectionBtn.addEventListener('click', () => {
+    document.querySelectorAll('#mods-grid .selected').forEach(c => c.classList.remove('selected'));
+    updateDeleteSelectedState();
+  });
+
   // Replaces the old manual Refresh button — the mods/packs/worlds list now keeps
   // itself up to date on its own while the Mods tab is open.
   setInterval(() => {
@@ -11335,8 +11423,9 @@ async function deleteOldModFileIfReplaced(directory, oldPath, newFilename) {
 // project + version, so the comparison is between two values Modrinth
 // itself reports for that project — which is what actually fixes updated
 // mods still showing as outdated on the next check.
-async function checkUpdatesForContent(directory, instance, type) {
-  const items = await gatherContentForDirectory(directory, type);
+async function checkUpdatesForContent(directory, instance, type, onlyPaths) {
+  let items = await gatherContentForDirectory(directory, type);
+  if (onlyPaths) items = items.filter(m => onlyPaths.has(m.path));
   const withHash = items.filter(m => m.sha1);
   if (withHash.length === 0) return [];
 
@@ -11350,6 +11439,8 @@ async function checkUpdatesForContent(directory, instance, type) {
     lookup = await api.identifyModsByHash(withHash.map(m => m.sha1));
   } catch (e) {
     console.error('Hash identification failed', e);
+    // A targeted check must not report "no updates" when it never ran.
+    if (onlyPaths) throw e;
     return [];
   }
 
@@ -13035,10 +13126,15 @@ function initImportModsOverlayEvents() {
 
       if (failed === 0) {
         showToast(`Installed ${ok} mod(s) successfully.`, 'success', 'Import complete');
-        setTimeout(closeImportModsOverlay, 800);
       } else {
         showToast(`Installed ${ok} mod(s), ${failed} failed.`, 'warning', 'Import finished');
       }
+      // Close 2 seconds after finishing, unless the user already closed it
+      // (or opened a new import) in the meantime.
+      const finishedCtx = _importModsCtx;
+      setTimeout(() => {
+        if (finishedCtx && _importModsCtx === finishedCtx && !finishedCtx.busy) closeImportModsOverlay();
+      }, 2000);
 
       if (_importModsCtx) _importModsCtx.busy = false;
       confirmBtn.textContent = 'Import Selected';
@@ -22238,6 +22334,24 @@ function closeCustomMenu() {
   }
 }
 
+// Line icons for the menu, picked by the start of each label.
+const CTX_ICON_PATHS = [
+  [/^Play/, '<path d="M7 4.5 19 12 7 19.5Z"/>'],
+  [/^Copy/, '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h9"/>'],
+  [/^Check/, '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>'],
+  [/^(Update|Install)/, '<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>'],
+  [/^Open/, '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>'],
+  [/^Disable/, '<circle cx="12" cy="12" r="8"/><path d="M6.5 6.5l11 11"/>'],
+  [/^Enable/, '<path d="M5 12.5l4.5 4.5L19 7.5"/>'],
+  [/^Delete/, '<path d="M4 7h16M10 7V4h4v3M6.5 7l1 13h9l1-13"/>'],
+  [/^Reload/, '<path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/>'],
+  [/^Inspect/, '<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>'],
+];
+function ctxIconSvg(label) {
+  const hit = CTX_ICON_PATHS.find(([re]) => re.test(label));
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${hit ? hit[1] : '<circle cx="12" cy="12" r="2"/>'}</svg>`;
+}
+
 // items: [{ type: 'item', label, onClick, isPrimary, isDanger } | { type: 'divider' }]
 function showCustomMenu(x, y, items) {
   const menuEl = document.getElementById('custom-context-menu');
@@ -22245,7 +22359,7 @@ function showCustomMenu(x, y, items) {
   if (!menuEl || !itemsContainer) return;
 
   itemsContainer.innerHTML = '';
-  items.forEach((item) => {
+  items.forEach((item, index) => {
     if (item.type === 'divider') {
       const div = document.createElement('div');
       div.className = 'ctx-divider';
@@ -22254,7 +22368,9 @@ function showCustomMenu(x, y, items) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ctx-item' + (item.isPrimary ? ' ctx-primary' : '') + (item.isDanger ? ' ctx-danger' : '');
-      btn.textContent = item.label;
+      btn.style.setProperty('--ctx-i', Math.min(index, 8));
+      btn.innerHTML = `<span class="ctx-icon">${ctxIconSvg(item.label)}</span><span class="ctx-label"></span>`;
+      btn.querySelector('.ctx-label').textContent = item.label;
       btn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         closeCustomMenu();
@@ -22281,6 +22397,67 @@ function showCustomMenu(x, y, items) {
 
   menuEl.style.left = `${Math.max(margin, posX)}px`;
   menuEl.style.top  = `${Math.max(margin, posY)}px`;
+  // Grow out of the corner nearest the pointer.
+  menuEl.style.transformOrigin = `${posX < x ? 'right' : 'left'} ${posY < y ? 'bottom' : 'top'}`;
+}
+
+// Menu entries for one mod/pack card — used by right-click.
+function buildModCardMenuItems(modCard) {
+  const items = [];
+  const addItem = (label, onClick, { isPrimary = false, isDanger = false } = {}) => {
+    items.push({ type: 'item', label, onClick, isPrimary, isDanger });
+  };
+  const kind = contentKindLabel(modCard._type || 'mod');
+  const kindCap = kind.replace(/\b\w/g, c => c.toUpperCase());
+  const modPath = modCard.dataset.path;
+  const mod = modCard._mod;
+  const hasUpdate = modPath && modUpdateInfo && modUpdateInfo.has(modPath);
+
+  if (hasUpdate) {
+    addItem(`Update ${kindCap}`, () => {
+      const updateBtn = modCard.querySelector('.btn-update-mod');
+      if (updateBtn) updateBtn.click();
+    }, { isPrimary: true });
+  }
+
+  if (!(mod && mod._isModpackMod)) {
+    addItem(`Check for ${kindCap} Updates`, () => checkUpdatesForPaths([modPath]), { isPrimary: !hasUpdate });
+  }
+
+  const isEnabled = mod ? mod.enabled : !modCard.classList.contains('disabled');
+  addItem(isEnabled ? 'Disable' : 'Enable', () => {
+    const toggleInput = modCard.querySelector('.mod-toggle-input');
+    if (toggleInput) {
+      toggleInput.checked = !toggleInput.checked;
+      toggleInput.dispatchEvent(new Event('change'));
+    }
+  });
+
+  addItem('Delete', async () => {
+    const modLabel = (mod ? mod.name || mod.file_name : null) || `this ${kind}`;
+    const proceed = await showConfirmDialog({
+      type: 'delete',
+      title: `Delete ${kindCap}`,
+      message: `Are you sure you want to delete "${modLabel}"?`,
+      confirmText: 'Delete',
+      isDanger: true,
+    });
+    if (!proceed) return;
+    const targetInstance = getModsTargetInstance();
+    const dir = (targetInstance ? (targetInstance.directory || settings.game_directory) : (settings ? settings.game_directory : ''));
+    
+    try {
+      await api.deleteMod(dir, modPath);
+      modCard.remove();
+      updateModsCount();
+      updateDeleteSelectedState();
+      showToast(`${kindCap} deleted`, 'success');
+    } catch (e) {
+      // Backend message already explains locked files (e.g. game running).
+      showToast(String(e), 'error');
+    }
+  }, { isDanger: true });
+  return items;
 }
 
 function initCustomContextMenu() {
@@ -22362,50 +22539,7 @@ function initCustomContextMenu() {
         });
       }
     } else if (modCard) {
-      const modPath = modCard.dataset.path;
-      const mod = modCard._mod;
-      const hasUpdate = modPath && modUpdateInfo && modUpdateInfo.has(modPath);
-
-      if (hasUpdate) {
-        addItem('Update Mod', () => {
-          const updateBtn = modCard.querySelector('.btn-update-mod');
-          if (updateBtn) updateBtn.click();
-        }, { isPrimary: true });
-      }
-
-      const isEnabled = mod ? mod.enabled : !modCard.classList.contains('disabled');
-      addItem(isEnabled ? 'Disable' : 'Enable', () => {
-        const toggleInput = modCard.querySelector('.mod-toggle-input');
-        if (toggleInput) {
-          toggleInput.checked = !toggleInput.checked;
-          toggleInput.dispatchEvent(new Event('change'));
-        }
-      });
-
-      addItem('Delete', async () => {
-        const modLabel = (mod ? mod.name || mod.file_name : null) || 'this mod';
-        const proceed = await showConfirmDialog({
-          type: 'delete',
-          title: 'Delete Mod',
-          message: `Are you sure you want to delete "${modLabel}"?`,
-          confirmText: 'Delete',
-          isDanger: true,
-        });
-        if (!proceed) return;
-        const targetInstance = getModsTargetInstance();
-        const dir = (targetInstance ? (targetInstance.directory || settings.game_directory) : (settings ? settings.game_directory : ''));
-        
-        try {
-          await api.deleteMod(dir, modPath);
-          modCard.remove();
-          updateModsCount();
-          updateDeleteSelectedState();
-          showToast('Mod deleted', 'success');
-        } catch (e) {
-          // Backend message already explains locked files (e.g. game running).
-          showToast(String(e), 'error');
-        }
-      }, { isDanger: true });
+      items.push(...buildModCardMenuItems(modCard));
     } else if (discoverCard) {
       const hit = discoverCard._hit;
       addItem('Install', () => {
