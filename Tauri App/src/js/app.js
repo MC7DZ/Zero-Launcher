@@ -22465,11 +22465,26 @@ function initCustomContextMenu() {
   const itemsContainer = document.getElementById('ctx-menu-items');
   if (!menuEl || !itemsContainer) return;
 
+  // A right-click outside an open menu only closes it. Remember that the menu
+  // was open here, because the pointerdown dismiss handlers (registered
+  // below) have already closed it by the time `contextmenu` fires.
+  let dismissingRightClick = false;
+  window.addEventListener('pointerdown', (e) => {
+    const isRightClick = e.button === 2 || (e.button === 0 && e.ctrlKey);
+    dismissingRightClick = isRightClick && !menuEl.classList.contains('hidden') && !menuEl.contains(e.target);
+  }, true);
+
   // Prevent default browser context menu everywhere and render custom items
   document.addEventListener('contextmenu', (e) => {
     // Let the titlebar handle its own context menu independently
     if (e.target.closest('#custom-titlebar')) return;
     e.preventDefault();
+
+    if (dismissingRightClick) {
+      dismissingRightClick = false;
+      closeCustomMenu();
+      return;
+    }
 
     const mouseX = e.clientX;
     const mouseY = e.clientY;
