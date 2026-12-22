@@ -137,12 +137,25 @@ async fn send_with_retry(
 ) -> Result<reqwest::Response, reqwest::Error> {
     let client = modrinth_client();
     let mut attempt = 0;
+    let mut rate_limit_waits = 0;
     loop {
         let mut req = build(client);
         if let Some(token) = crate::config::modrinth_token() {
             req = req.header("Authorization", token);
         }
         match req.send().await {
+            // Rate limited: wait for the window Modrinth reports, then retry.
+            Ok(resp) if resp.status().as_u16() == 429 && rate_limit_waits < 2 => {
+                rate_limit_waits += 1;
+                let secs = resp
+                    .headers()
+                    .get("x-ratelimit-reset")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(10)
+                    .clamp(1, 60);
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+            }
             Ok(resp) => return Ok(resp),
             Err(e) if attempt < 2 && (e.is_connect() || e.is_timeout()) => {
                 attempt += 1;
@@ -1005,10 +1018,13 @@ pub(crate) async fn modrinth_get_download_url(
     .await
     .map_err(|e| format!("Failed to reach Modrinth: {e}"))?;
 
-    if !resp.status().is_success() {
-        // Loader/version filter matched nothing — treat as "not found"
-        // rather than a hard error so the caller can skip this one mod.
+    // Only a missing project means "not found". Anything else (rate limit,
+    // server error, bad token) is reported as what it is.
+    if resp.status().as_u16() == 404 {
         return Ok(None);
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Modrinth returned HTTP {}", resp.status()));
     }
 
     let raw: Vec<RawVersion> = resp

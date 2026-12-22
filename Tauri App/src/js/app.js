@@ -10247,6 +10247,7 @@ function openScreenshotLightbox(items, index) {
   const el = ensureScreenshotLightbox();
   el.classList.remove('hidden');
   document.body.classList.add('screenshot-lightbox-open');
+  document.getElementById('custom-titlebar')?.style.setProperty('display', 'none', 'important');
   renderScreenshotLightbox();
 }
 
@@ -10254,6 +10255,7 @@ function closeScreenshotLightbox() {
   if (!screenshotLightboxEl) return;
   screenshotLightboxEl.classList.add('hidden');
   document.body.classList.remove('screenshot-lightbox-open');
+  document.getElementById('custom-titlebar')?.style.removeProperty('display');
   const img = screenshotLightboxEl.querySelector('.screenshot-lightbox-img');
   if (img) img.src = '';
 }
@@ -12708,13 +12710,57 @@ async function startImportMods() {
   let root;
   try {
     const content = await api.readModsListFile(filePath);
-    root = JSON.parse(content);
+    root = JSON.parse(content.replace(/^\uFEFF/, ''));
   } catch (e) {
     showToast('Could not parse mod list: ' + e, 'error', 'Invalid file');
     return;
   }
 
   openImportModsOverlay(inst, root, filePath.split(/[/\\]/).pop());
+}
+
+// Accepts the same ID spellings as preset JSON (modrinthId / modrinth_id),
+// and falls back to the ID or slug inside a Modrinth project link.
+function importModProjectId(mod) {
+  const id = mod.modrinthId || mod.modrinth_id;
+  if (id) return id;
+  const url = mod.modrinthUrl || mod.modrinth_url || '';
+  const match = String(url).match(/modrinth\.com\/(?:mod|project|plugin|datapack)\/([^/?#]+)/i);
+  return match ? match[1] : null;
+}
+
+// Same folder the Mods tab lists: the instance's own directory, else the
+// launcher's game directory.
+function importModsDirectory(inst) {
+  return (inst.directory || '').trim() || ((settings && settings.game_directory) || '').trim();
+}
+
+// For entries with no Modrinth ID: search by name, but only accept a project
+// that has published a file with exactly the exported file name.
+async function findImportModProjectId(name, fileName) {
+  if (!fileName) return null;
+  const wanted = fileName.replace(/\.disabled$/i, '').toLowerCase();
+  const stem = wanted.replace(/\.jar$/, '').split(/[-_+ ](?=v?\d|mc\d|fabric|forge|neoforge|quilt)/)[0];
+  const queries = [...new Set([name, stem].filter(Boolean))];
+  for (const query of queries) {
+    const result = await api.discoverSearch(query, 'mod', null, null, null, null, null, false, 1, 5, 'modrinth');
+    for (const hit of (result && result.hits) || []) {
+      const versions = await api.discoverGetVersions(hit.project_id, null, null);
+      if ((versions || []).some(v => (v.files || []).some(f => f.filename.toLowerCase() === wanted))) {
+        return hit.project_id;
+      }
+    }
+  }
+  return null;
+}
+
+// A lookup that never answers must fail visibly instead of sitting on "Importing".
+function importModsTimeout(promise, ms, what) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms / 1000}s`)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
 function openImportModsOverlay(targetInstance, root, fileName) {
@@ -12760,18 +12806,20 @@ function openImportModsOverlay(targetInstance, root, fileName) {
   const mods = Array.isArray(root.mods) ? root.mods : [];
   mods.forEach(mod => {
     const name = mod.name || 'Unknown mod';
-    const modrinthId = mod.modrinthId || null;
+    const modrinthId = importModProjectId(mod);
 
     const row = document.createElement('div');
-    row.className = 'import-mod-card-row' + (modrinthId ? ' is-checked' : ' disabled');
+    const modFile = mod.fileName || mod.file_name || null;
+    const usable = !!(modrinthId || modFile);
+    row.className = 'import-mod-card-row' + (usable ? ' is-checked' : ' disabled');
 
     const checkLabel = document.createElement('label');
     checkLabel.className = 'import-mod-check-wrap';
 
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = !!modrinthId;
-    cb.disabled = !modrinthId;
+    cb.checked = usable;
+    cb.disabled = !usable;
     checkLabel.appendChild(cb);
 
     const nameSpan = document.createElement('span');
@@ -12785,17 +12833,17 @@ function openImportModsOverlay(targetInstance, root, fileName) {
     statusEl.className = 'import-mod-status-pill';
     row.appendChild(statusEl);
 
-    const rowObj = { name, modrinthId, checkbox: cb, statusEl, cardEl: row };
+    const rowObj = { name, modrinthId, fileName: modFile, checkbox: cb, statusEl, cardEl: row };
 
     cb.addEventListener('change', () => {
       row.classList.toggle('is-checked', cb.checked);
       updateImportModsCounter();
     });
 
-    if (!modrinthId) {
-      setImportModStatus(rowObj, 'skipped', 'No Modrinth link');
+    if (!usable) {
+      setImportModStatus(rowObj, 'skipped', 'No link or file name');
     } else {
-      setImportModStatus(rowObj, 'waiting', 'Ready');
+      setImportModStatus(rowObj, 'waiting', modrinthId ? 'Ready' : 'Will search by file name');
     }
     importModsState.rows.push(rowObj);
     list.appendChild(row);
@@ -12831,16 +12879,17 @@ function openImportModsOverlay(targetInstance, root, fileName) {
   document.getElementById('import-mods-overlay').classList.remove('hidden');
 
   // Mark mods already installed in the target instance
-  gatherModsForDirectory(targetInstance.directory).then(async (existing) => {
+  gatherModsForDirectory(importModsDirectory(targetInstance)).then(async (existing) => {
     if (!importModsState || importModsState.targetInstance !== targetInstance) return;
+    const fileNames = new Set((existing || []).map(m => (m.path || '').split(/[/\\]/).pop().toLowerCase()));
     const withHash = (existing || []).filter(m => m.sha1);
-    if (!withHash.length) return;
     let lookup = {};
     try { lookup = await api.identifyModsByHash(withHash.map(m => m.sha1)); }
-    catch (e) { return; }
+    catch (e) { console.warn('[import] hash lookup failed', e); }
     const installedIds = new Set(Object.values(lookup).map(v => v && v.project_id).filter(Boolean));
     importModsState.rows.forEach(r => {
-      if (!r.modrinthId || !installedIds.has(r.modrinthId)) return;
+      const haveFile = r.fileName && fileNames.has(r.fileName.toLowerCase());
+      if (!haveFile && !installedIds.has(r.modrinthId)) return;
       r.checkbox.checked = false;
       r.checkbox.disabled = true;
       r.cardEl.classList.remove('is-checked');
@@ -12882,7 +12931,6 @@ function initImportModsOverlayEvents() {
     if (!importModsState) return;
     const { targetInstance, rows } = importModsState;
     const selected = rows.filter(r => r.checkbox.checked && !r.checkbox.disabled);
-    const skippedNoId = rows.filter(r => !r.modrinthId).map(r => r.name);
     if (selected.length === 0) {
       showToast('No downloadable mods selected.', 'warning', 'Nothing to import');
       return;
@@ -12898,7 +12946,7 @@ function initImportModsOverlayEvents() {
     if (progress) progress.classList.remove('hidden');
 
     const dlId = `import-mods-${targetInstance.version_id}-${Date.now()}`;
-    const directory = targetInstance.directory;
+    const directory = importModsDirectory(targetInstance);
     const loader = (targetInstance.loader && targetInstance.loader !== 'vanilla') ? targetInstance.loader : null;
     const mcVersion = targetInstance.minecraft_version;
 
@@ -12918,24 +12966,40 @@ function initImportModsOverlayEvents() {
     await runWithConcurrency(selected, getDownloadConcurrency(), async (r) => {
       if (cancelled()) { wasCancelled = true; setImportModStatus(r, 'skipped', 'Cancelled'); return; }
 
-      setImportModStatus(r, 'downloading', 'Downloading…');
+      if (dlWidgetGeneric) {
+        dlWidgetGeneric.update(dlId, null, `Looking up ${r.name}… (${settledCount} / ${selected.length} done)`, Math.round((settledCount / selected.length) * 100));
+      }
 
       try {
-        const urlInfo = await api.resolvePresetModUrl(r.modrinthId, loader, mcVersion);
+        if (!r.modrinthId) {
+          setImportModStatus(r, 'downloading', 'Searching Modrinth…');
+          r.modrinthId = await importModsTimeout(findImportModProjectId(r.name, r.fileName), 150000, 'Search');
+        }
+        if (!r.modrinthId) {
+          failedCount++;
+          setImportModStatus(r, 'failed', 'Not found on Modrinth');
+          return;
+        }
+        setImportModStatus(r, 'downloading', 'Finding version…');
+        const urlInfo = await importModsTimeout(resolvePresetModDownload(r.modrinthId, loader, mcVersion), 150000, 'Version lookup');
         if (cancelled()) { wasCancelled = true; setImportModStatus(r, 'skipped', 'Cancelled'); return; }
         if (!urlInfo) {
           failedCount++;
-          setImportModStatus(r, 'failed', 'No compatible version');
+          setImportModStatus(r, 'failed', 'No compatible version found');
           return;
         }
+        setImportModStatus(r, 'downloading', 'Downloading…');
         await trackedDiscoverDownload(directory, 'mod', urlInfo.url, urlInfo.file_name, dlId, r.name);
         installedCount++;
-        setImportModStatus(r, 'installed', 'Installed');
+        r.checkbox.checked = false;
+        r.checkbox.disabled = true;
+        setImportModStatus(r, 'installed', 'Downloaded');
       } catch (e) {
         if (cancelled() || String(e).toLowerCase().includes('cancel')) {
           wasCancelled = true;
           setImportModStatus(r, 'skipped', 'Cancelled');
         } else {
+          console.warn('[import] failed', r.name, e);
           failedCount++;
           setImportModStatus(r, 'failed', String(e));
         }
@@ -12960,8 +13024,7 @@ function initImportModsOverlayEvents() {
       showToast('Mod import cancelled', 'info', 'Cancelled');
     } else {
       let msg = `Installed ${installedCount} of ${selected.length} mod(s).`;
-      if (skippedNoId.length) msg += `\nSkipped (couldn't identify mod): ${skippedNoId.join(', ')}`;
-      if (failedCount > 0) msg += `\n${failedCount} failed.`;
+      if (failedCount > 0) msg += `\n${failedCount} failed. The reason is shown next to each mod.`;
       if (failedCount === 0) {
         showToast(msg, 'success', 'Import complete');
       } else {
@@ -12972,7 +13035,8 @@ function initImportModsOverlayEvents() {
     loadModInstances().then(() => loadMods()).catch(() => {});
     confirmBtn.disabled = false;
     confirmBtn.textContent = 'Import Selected';
-    setTimeout(closeImportModsOverlay, wasCancelled ? 300 : 900);
+    // Stay open after failures so the reasons can be read and retried.
+    if (failedCount === 0) setTimeout(closeImportModsOverlay, wasCancelled ? 300 : 900);
   });
 }
 

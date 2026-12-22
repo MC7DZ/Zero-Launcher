@@ -485,3 +485,9 @@ html.no-ui-animations .instance-card:active { transform: none; }
   .corner-row { flex-wrap: wrap; }
   .seg-ctrl { flex: 1 1 100%; overflow-x: auto; }
 }
+
+/* Screenshot preview sits above the top panel (#top-bar is z-index 9999) */
+.screenshot-lightbox { z-index: 100000; }
+
+/* Top panel follows Settings → corner style */
+#top-bar { border-radius: var(--radius); }

@@ -1220,3 +1220,28 @@ body.zl-reveal .tab-page.active:not(:has(.instances-layout)) {
 /* Shared hover lift (used by the Discover pager buttons) */
 .setup-btn-animate { display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
 .setup-btn-animate:hover { transform: translateY(-2px); }
+
+
+/* Screenshot preview covers the whole window: hide the title bar */
+body.screenshot-lightbox-open #custom-titlebar {
+  display: none;
+}
+
+/* Window corners follow Settings → corner style (square when maximized) */
+html:not(.is-maximized) #bg-container,
+html:not(.is-maximized) #app,
+html:not(.is-maximized) .overlay,
+html:not(.is-maximized) .screenshot-lightbox {
+  border-radius: var(--radius);
+}
+/* WebKitGTK can let composited children paint past a rounded parent;
+   clip-path cuts them to the same shape. */
+html:not(.is-maximized) #bg-container,
+html:not(.is-maximized) #app {
+  clip-path: inset(0 round var(--radius));
+}
+
+html:not(.is-maximized) #custom-titlebar {
+  border-radius: var(--radius) var(--radius) 0 0;
+  overflow: hidden;
+}
