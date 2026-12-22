@@ -42,10 +42,24 @@ jobs:
           ZL_CRASH_WEBHOOK: ${{ secrets.ZL_CRASH_WEBHOOK }}
         run: ./build.sh --release
 
-      - name: Upload build artifacts (AppImage)
-        uses: actions/upload-artifact@v5
+      - name: Create .zsync file
+        working-directory: Tauri App/src-tauri/target/release/bundle/appimage
+        run: |
+          sudo apt-get install -y zsync
+          for f in *.AppImage; do
+            zsyncmake -u "$f" -o "$f.zsync" "$f"
+          done
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v7
         with:
-          name: zerolauncher-linux-build
-          path: |
-            Tauri App/src-tauri/target/release/bundle/appimage/*.AppImage
+          path: Tauri App/src-tauri/target/release/bundle/appimage/*.AppImage
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload zsync file
+        uses: actions/upload-artifact@v7
+        with:
+          path: Tauri App/src-tauri/target/release/bundle/appimage/*.AppImage.zsync
+          archive: false
           if-no-files-found: error

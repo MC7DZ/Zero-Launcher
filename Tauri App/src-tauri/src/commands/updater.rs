@@ -44,6 +44,16 @@
 //! The older per-OS `changelog` array still works as a fallback when `logs`
 //! has nothing for the missing versions.
 //!
+//! ── Forced full downloads ───────────────────────────────────────────────
+//! On Linux (AppImage) the update is normally a zsync delta, using
+//! `<url>.zsync` uploaded next to the AppImage in the release. List a version
+//! in the top-level `force` array to make everyone updating from below it
+//! download the whole AppImage instead:
+//!
+//! ```json
+//! "force": ["2.3.1"]
+//! ```
+//!
 //! `changelog` is optional too. Give it a short list of plain-text bullet
 //! points describing what's new in that version — the update prompt shows
 //! them under a "What's new" heading. Leave it out (or empty) and the
@@ -54,11 +64,13 @@
 //! That's the only line you need to edit to point this at your repo.
 
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::commands::zsync;
 use crate::logger;
 use crate::network;
 use crate::state::AppState;
@@ -99,6 +111,9 @@ struct UpdateManifest {
     /// the one they're running is shown (newest first).
     #[serde(default)]
     logs: std::collections::HashMap<String, Vec<String>>,
+    /// Versions that require a full download when updating across them.
+    #[serde(default)]
+    force: Vec<String>,
 }
 
 /// One version's worth of changelog bullets.
@@ -118,6 +133,8 @@ pub struct UpdateAvailable {
     /// Changelogs for every version newer than the running one, newest
     /// first (from the manifest's top-level `logs` map).
     pub changelogs: Vec<ChangelogEntry>,
+    /// Download the whole file instead of a zsync delta.
+    pub full: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -289,7 +306,12 @@ pub async fn check_for_update(
             LOG_SOURCE,
             &format!("Update available: {current_version} -> {}", entry.version),
         );
+        // Forced if any listed version is in (current, latest].
+        let full = manifest.force.iter().any(|v| {
+            version_is_newer(v, current_version) && !version_is_newer(v, &entry.version)
+        });
         Ok(Some(UpdateAvailable {
+            full,
             version: entry.version,
             url: entry.url,
             size_mb: entry.size_mb,
@@ -318,7 +340,23 @@ pub async fn download_update(
     app: AppHandle,
     state: State<'_, AppState>,
     url: String,
+    full: Option<bool>,
 ) -> Result<String, String> {
+    // Delta updates only work for an AppImage, which gives us the old file.
+    if cfg!(target_os = "linux") && !full.unwrap_or(false) {
+        if let Some(old) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
+            match zsync_download(&app, &state, &url, &old).await {
+                Ok(path) => return Ok(path),
+                Err(e) => logger::info(
+                    &app,
+                    &state,
+                    LOG_SOURCE,
+                    &format!("Delta update not possible ({e}); downloading the full file"),
+                ),
+            }
+        }
+    }
+
     let updates_dir = state.data_dir.join("updates");
     std::fs::create_dir_all(&updates_dir).map_err(|e| {
         let msg = format!("Failed to create updates folder: {e}");
@@ -580,6 +618,111 @@ pub async fn download_update(
     }
 
     Ok(dest_path.to_string_lossy().to_string())
+}
+
+async fn fetch(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    url: &str,
+    range: Option<(usize, usize)>,
+) -> Result<reqwest::Response, String> {
+    let resp = network::send(app, state, "Delta update download", |client| {
+        let req = client.get(url).header("User-Agent", "ZeroLauncher-Updater");
+        match range {
+            Some((start, end)) => req.header("Range", format!("bytes={start}-{}", end - 1)),
+            None => req,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let expected = if range.is_some() { 206 } else { 200 };
+    if resp.status().as_u16() != expected {
+        return Err(format!("HTTP {} for {url}", resp.status()));
+    }
+    Ok(resp)
+}
+
+/// Rebuild the new AppImage from the old one plus the changed blocks only.
+async fn zsync_download(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    url: &str,
+    old_path: &Path,
+) -> Result<String, String> {
+    let control_url = format!("{url}.zsync");
+    let bytes = fetch(app, state, &control_url, None)
+        .await?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+    let control = zsync::parse(&bytes)?;
+
+    let old_path = old_path.to_path_buf();
+    let (control, old, found) = tauri::async_runtime::spawn_blocking(move || {
+        let mut old = std::fs::read(&old_path).map_err(|e| format!("can't read old AppImage: {e}"))?;
+        let found = zsync::find_blocks(&control, &mut old);
+        Ok::<_, String>((control, old, found))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let ranges = zsync::missing_ranges(&control, &found);
+    let total: usize = ranges.iter().map(|(s, e)| e - s).sum();
+    logger::info(
+        app,
+        state,
+        LOG_SOURCE,
+        &format!(
+            "Delta update: downloading {:.1} of {:.1} MB",
+            total as f64 / 1_048_576.0,
+            control.length as f64 / 1_048_576.0
+        ),
+    );
+
+    // Start from the reused blocks, then fill the gaps from the server.
+    let mut new = vec![0u8; control.length];
+    for (i, source) in found.iter().enumerate() {
+        if let Some(from) = *source {
+            let to = i * control.block_size;
+            let n = control.block_size.min(control.length - to);
+            new[to..to + n].copy_from_slice(&old[from..from + n]);
+        }
+    }
+    drop(old);
+
+    let mut done = 0u64;
+    for (start, end) in ranges {
+        let mut resp = fetch(app, state, url, Some((start, end))).await?;
+        let mut at = start;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+            let next = at + chunk.len();
+            if next > end {
+                return Err("server sent too much data".into());
+            }
+            new[at..next].copy_from_slice(&chunk);
+            at = next;
+            done += chunk.len() as u64;
+            let _ = app.emit(
+                "update-download-progress",
+                UpdateProgress { downloaded_bytes: done, total_bytes: Some(total as u64) },
+            );
+        }
+        if at != end {
+            return Err("download ended early".into());
+        }
+    }
+
+    let hash: String = Sha1::digest(&new).iter().map(|b| format!("{b:02x}")).collect();
+    if hash != control.sha1 {
+        return Err("rebuilt file failed the SHA-1 check".into());
+    }
+
+    let dir = state.data_dir.join("updates");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let name = url.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("ZeroLauncher-Update.AppImage");
+    let dest = dir.join(name);
+    std::fs::write(&dest, &new).map_err(|e| format!("can't save update: {e}"))?;
+    Ok(dest.to_string_lossy().to_string())
 }
 
 /// Opens the system file manager at the folder containing the currently

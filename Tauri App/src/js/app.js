@@ -554,7 +554,7 @@ const api = {
   getLauncherVersion: () => invoke('get_launcher_version'),
   getSystemInfo: () => invoke('get_system_info'),
   checkForUpdate: () => invoke('check_for_update'),
-  downloadUpdate: (url) => invoke('download_update', { url }),
+  downloadUpdate: (url, full) => invoke('download_update', { url, full }),
   installUpdate: (downloadedPath, version) => invoke('install_update', { downloadedPath, version }),
   stagedUpdate: () => invoke('staged_update'),
   restartIntoUpdate: () => invoke('restart_into_update'),
@@ -13539,8 +13539,13 @@ function populateVersionSelect(hit, versionSelect, downloadBtn) {
         const loaderPart = loadersList ? ` · ${loadersList}` : '';
         const mcPart = latestGameVersion ? ` (MC ${latestGameVersion}${loaderPart})` : '';
 
+        // Resource packs and shaders are never marked incompatible. A version
+        // for another MC release is only skipped when picking the default.
+        const neverMarked = ['resourcepack', 'shader'].includes(hit.project_type || discoverState.type);
+        if (neverMarked && !compatible) opt.dataset.otherMc = '1';
+
         // Modpacks: never show "Incompatible" — they always work regardless of game/loader filter
-        if (!isPack && !compatible) {
+        if (!isPack && !neverMarked && !compatible) {
           opt.textContent = `${labelPrefix}${mcPart} — Incompatible`;
           opt.style.color = 'var(--danger)';
           opt.dataset.incompatible = '1';
@@ -13558,7 +13563,7 @@ function populateVersionSelect(hit, versionSelect, downloadBtn) {
       });
       versionSelect.appendChild(frag);
 
-      const firstCompatible = Array.from(versionSelect.options).find(o => !o.dataset.incompatible);
+      const firstCompatible = Array.from(versionSelect.options).find(o => !o.dataset.incompatible && !o.dataset.otherMc);
       if (firstCompatible) {
         firstCompatible.selected = true;
         versionSelect.value = firstCompatible.value;
@@ -19090,11 +19095,6 @@ const BG = {
   lastTime: 0,
   particles: [],
   orbs: [],
-  stars: [],
-  shootingStars: [],
-  stardustSparks: [],
-  nebulae: [],
-  lastShootingStarTime: 0,
 
   // Set while a frame is scheduled via requestAnimationFrame, so callers
   // (resize, settings changes, visibility) know whether they need to kick
@@ -19145,8 +19145,6 @@ const BG = {
     listen('launcher-shown', () => setTimeout(() => resumeSkinViewersAfterShow(), 2000));
     this.createParticles();
     this.createOrbs();
-    this.createNebulae();
-    this.createStars();
     this.loop(0);
   },
 
@@ -19189,12 +19187,6 @@ const BG = {
         p.baseX = (p.baseX / oldW) * newW;
         p.y = (p.y / oldH) * newH;
       });
-      if (this.stars) {
-        this.stars.forEach(st => {
-          st.x = (st.x / oldW) * newW;
-          st.y = (st.y / oldH) * newH;
-        });
-      }
     }
   },
 
@@ -19224,132 +19216,81 @@ const BG = {
     return sprite = c;
   },
 
-  createNebulae() {
-    this.nebulae = [
-      { xFrac: 0.20, yFrac: 0.28, radFrac: 0.45, phase: 0.0, speed: 0.0003 },
-      { xFrac: 0.82, yFrac: 0.60, radFrac: 0.50, phase: 2.2, speed: 0.00025 },
-      { xFrac: 0.48, yFrac: 0.88, radFrac: 0.38, phase: 4.4, speed: 0.00035 },
-    ];
-  },
+  // Starfield: the same scene as the loading screen (index.html, .sl-L-stars).
+  // Same seeds, positions, colours and timings, so keep the two in step.
+  drawStarfield(ctx, W, H, r, g, b, speed, aBoost, timestamp) {
+    const dt = this._starLast ? Math.min(100, Math.max(0, timestamp - this._starLast)) : 0;
+    this._starLast = timestamp;
+    const t = this._starT = (this._starT || 0) + (dt / 1000) * speed;
+    const alpha = (a) => Math.min(1, a * aBoost);
+    const tint = (w) => [r, g, b].map(v => Math.round(v * w + 255 * (1 - w))).join(',');
+    // Ease-in-out, alternating between `from` and 1 (CSS `alternate`).
+    const pulse = (period, offset, from) =>
+      from + (1 - from) * (0.5 - 0.5 * Math.cos(Math.PI * (t + offset) / period));
 
-  createStars() {
-    this.stars = [];
-    // WebKitGTK (the Linux Tauri webview) has no real GPU-accelerated
-    // canvas path, so every extra star is a real per-frame cost. Fewer
-    // stars there keeps the animation smooth instead of dropping frames.
-    // Trimmed further across the board since performance is the priority
-    // here — still plenty dense for a night sky, just lighter per frame.
-    const count = IS_WEBKIT_GTK ? 80 : 135;
-    const w = window.innerWidth || 1200;
-    const h = window.innerHeight || 800;
-    for (let i = 0; i < count; i++) {
-      // 4 distinct depth layers:
-      // 0: Distant micro stars (cool ice-blue/lavender, slow drift)
-      // 1: Midfield stars (soft diamond/warm white)
-      // 2: Near stars (soft radiant halo)
-      // 3: Hero stars (intense blooming glow + 4-point diffraction cross glints)
-      const rVal = Math.random();
-      const layer = rVal < 0.46 ? 0 : (rVal < 0.76 ? 1 : (rVal < 0.93 ? 2 : 3));
-      let size, vy, baseAlpha;
-      if (layer === 0) {
-        size = 0.6 + Math.random() * 0.5;
-        vy = 0.025 + Math.random() * 0.035;
-        baseAlpha = 0.25 + Math.random() * 0.25;
-      } else if (layer === 1) {
-        size = 1.2 + Math.random() * 0.7;
-        vy = 0.06 + Math.random() * 0.07;
-        baseAlpha = 0.4 + Math.random() * 0.3;
-      } else if (layer === 2) {
-        size = 2.0 + Math.random() * 0.9;
-        vy = 0.12 + Math.random() * 0.11;
-        baseAlpha = 0.6 + Math.random() * 0.3;
-      } else {
-        // Hero stars
-        size = 3.2 + Math.random() * 1.2;
-        vy = 0.16 + Math.random() * 0.12;
-        baseAlpha = 0.8 + Math.random() * 0.2;
-      }
-      this.stars.push({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        size,
-        vy,
-        baseAlpha,
-        alpha: baseAlpha,
-        twinklePhase: Math.random() * Math.PI * 2,
-        // Slower than before so each star lingers noticeably longer at its
-        // bright and dim extremes instead of cycling through visibility
-        // quickly — a longer, calmer "showing and hiding" breath.
-        twinkleSpeed: 0.0035 + Math.random() * 0.007,
-        layer,
-        // Appear/disappear lifecycle: stars fade smoothly into existence
-        // and fade out again before respawning, instead of instantly
-        // popping at the top edge / vanishing at the bottom edge.
-        // Existing stars start fully visible ('steady') so the sky isn't
-        // empty on first paint — only respawns play the fade.
-        fadeState: 'steady',
-        fadeAlpha: 1,
-        fadeSpeed: 0.006 + Math.random() * 0.006,
+    // Nebula: two soft ellipses, breathing.
+    ctx.save();
+    const breath = pulse(7, 0, 0.7);
+    [[0.24, 0.30, 0.50, 0.42, 0.16], [0.80, 0.72, 0.46, 0.40, 0.11]].forEach(([x, y, rx, ry, a]) => {
+      ctx.save();
+      ctx.translate(W * x, H * y);
+      ctx.scale(Math.max(1, W * rx), Math.max(1, H * ry));
+      const grd = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+      grd.addColorStop(0, `rgba(${r},${g},${b},${alpha(a * breath)})`);
+      grd.addColorStop(0.7, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grd;
+      ctx.fillRect(-1, -1, 2, 2);
+      ctx.restore();
+    });
+
+    // Three star layers, each drawn once and then only faded.
+    const key = `${W}x${H}|${r},${g},${b}`;
+    if (this._starKey !== key) {
+      this._starKey = key;
+      this._starLayers = [
+        // count, seed, size, colour, twinkle period, offset
+        [90, 7, 1, tint(0.28), 3.4, 0],
+        [34, 31, 2, tint(0.28), 4.6, 1.4],
+        [12, 53, 3, `${r},${g},${b}`, 5.8, 2.9],
+      ].map(([n, seed, size, rgb, period, offset]) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = W; canvas.height = H;
+        const c = canvas.getContext('2d');
+        let x = seed;
+        const rnd = () => (x = (x * 16807) % 2147483647) / 2147483647;
+        for (let i = 0; i < n; i++) {
+          const sx = rnd() * W, sy = rnd() * H;
+          c.fillStyle = `rgba(${rgb},${Math.round(35 + rnd() * 60) / 100})`;
+          c.beginPath();
+          c.arc(sx + size / 2, sy + size / 2, size / 2, 0, Math.PI * 2);
+          c.fill();
+        }
+        return { canvas, period, offset };
       });
     }
-  },
-
-  spawnShootingStar(timestamp, w, h) {
-    // Was 3.2–6.4s between meteors (and always exactly one at a time) —
-    // shortened so they streak across more often, while a hard concurrent
-    // cap keeps the worst-case per-frame draw cost (gradients + strokes)
-    // bounded no matter how bursty spawning gets. This keeps perf on par
-    // with before even though meteors now appear roughly 2x as often.
-    if (timestamp - this.lastShootingStarTime < 2200 + Math.random() * 2400) return;
-    if (this.shootingStars.length >= 3) return;
-    this.lastShootingStarTime = timestamp;
-    this.spawnOneShootingStar(w, h);
-    // Occasionally let a second one follow almost immediately for a brief
-    // "shower" moment — still capped by the concurrency check above.
-    if (Math.random() < 0.18 && this.shootingStars.length < 3) {
-      this.spawnOneShootingStar(w, h);
-    }
-  },
-
-  spawnOneShootingStar(w, h) {
-    // Spread spawn points across more of the sky instead of just the top
-    // band: pick a random origin edge (top, or high up the left/right
-    // sides) so streaks don't all start from the same strip. A fixed
-    // margin keeps them off the literal edge (x=0 / x=w) so the head glow
-    // and gradient tail never spawn already half-clipped off-canvas.
-    const margin = 40;
-    const edge = Math.random();
-    let startX, startY;
-    if (edge < 0.6) {
-      // Top edge — across nearly the full width.
-      startX = margin + Math.random() * (w - margin * 2);
-      startY = Math.random() * (h * 0.22);
-    } else if (edge < 0.8) {
-      // Upper-left area, streaking further rightward.
-      startX = margin + Math.random() * (w * 0.15);
-      startY = Math.random() * (h * 0.4);
-    } else {
-      // Upper-right area.
-      startX = w - margin - Math.random() * (w * 0.15);
-      startY = Math.random() * (h * 0.4);
-    }
-    const angle = (Math.PI / 4) + (Math.random() - 0.5) * 0.3; // 35-55 deg downward streak
-    const speed = 8 + Math.random() * 5.5;
-    const length = 170 + Math.random() * 110;
-    this.shootingStars.push({
-      x: startX,
-      y: startY,
-      dx: Math.cos(angle) * speed,
-      dy: Math.sin(angle) * speed,
-      length,
-      alpha: 1.0,
-      decay: 0.018 + Math.random() * 0.01,
-      thickness: 1.4 + Math.random() * 1.3,
-      // Ramps 0→1 over the first few frames so the tail grows out from the
-      // head instead of the full-length streak popping in instantly.
-      age: 0,
-      growRate: 0.16 + Math.random() * 0.08,
+    this._starLayers.forEach(l => {
+      ctx.globalAlpha = alpha(pulse(l.period, l.offset, 0.4));
+      ctx.drawImage(l.canvas, 0, 0);
     });
+
+    // Three shooting stars on a 7.5s loop.
+    [[0.08, 0.14, 1], [0.52, 0.08, 4.2], [0.28, 0.36, 6.4]].forEach(([x, y, delay]) => {
+      if (t < delay) return;
+      const k = ((t - delay) % 7.5) / 7.5;
+      if (k >= 0.1) return;
+      ctx.save();
+      ctx.globalAlpha = alpha(k < 0.02 ? k / 0.02 : (0.1 - k) / 0.08);
+      ctx.translate(W * x + 65, H * y + 1);
+      ctx.rotate(24 * Math.PI / 180);
+      ctx.translate((k / 0.1) * 300 - 65, -1);
+      const grd = ctx.createLinearGradient(0, 0, 130, 0);
+      grd.addColorStop(0, `rgba(${tint(0.55)},0)`);
+      grd.addColorStop(1, `rgb(${tint(0.55)})`);
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, 130, 2);
+      ctx.restore();
+    });
+    ctx.restore();
   },
 
   // Build Plate: the splash screen's grid and rising pixels, with three depth
@@ -19621,7 +19562,7 @@ const BG = {
       // per frame while an animation (Waves/Orbs/Fireflies/Particles) is
       // running.
       const baseColor = (s && s.bg_color) || '#0a0a0f';
-      const staticKey = `${W}x${H}|${r},${g},${b}|${bgStyle}|${aBoost}|${isNothing}|${baseColor}`;
+      const staticKey = `${W}x${H}|${r},${g},${b}|${bgStyle}|${aBoost}|${isNothing}|${baseColor}|${animStyle}`;
       if (this._staticKey !== staticKey) {
         this._staticKey = staticKey;
         if (!this._staticCanvas) this._staticCanvas = document.createElement('canvas');
@@ -19640,7 +19581,9 @@ const BG = {
           const grad = sctx.createLinearGradient(0, 0, 0, H);
           grad.addColorStop(0, baseColor);
           grad.addColorStop(1, darkerColor);
-          sctx.fillStyle = grad;
+          // Starfield uses the loading screen's deep-space base (5% accent).
+          const space = [[r, 5], [g, 6], [b, 11]].map(([c, n]) => Math.round(c * 0.05 + n * 0.95));
+          sctx.fillStyle = animStyle === 'Starfield' ? `rgb(${space.join(',')})` : grad;
           sctx.fillRect(0, 0, W, H);
 
           // ── Background style glows ──
@@ -19727,233 +19670,7 @@ const BG = {
         ctx.restore();
 
       } else if (animStyle === 'Starfield') {
-        // Starfield: Deep space cosmic nebulae, 4 depth layers,
-        // breathing stellar twinkling, 4-point cross diffraction glints, and shooting stars with stardust sparks
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-
-        // 1. Cosmic Nebulae Clouds (Deep space atmosphere) — drawn from a
-        // cached gradient sprite instead of building a fresh
-        // createRadialGradient() for every nebula on every frame. Gradient
-        // construction is one of the costliest Canvas2D calls, and it's
-        // especially slow on WebKitGTK; blitting a pre-rendered sprite with
-        // drawImage() is dramatically cheaper for a shape that only ever
-        // scales and moves.
-        if (this.nebulae) {
-          const qr = Math.round(r / 16) * 16, qg = Math.round(g / 16) * 16, qb = Math.round(b / 16) * 16;
-          const nebulaSprite = this.getGlowSprite(`nebula|${qr},${qg},${qb}`, 256, [
-            [0, `rgba(${qr},${qg},${qb},0.09)`],
-            [0.45, `rgba(${Math.round(qr * 0.4 + 30)},${Math.round(qg * 0.4 + 10)},${Math.round(qb * 0.5 + 80)},0.05)`],
-            [1, 'rgba(0,0,0,0)'],
-          ]);
-          ctx.globalAlpha = Math.min(1, aBoost);
-          for (let i = 0; i < this.nebulae.length; i++) {
-            const n = this.nebulae[i];
-            n.phase += n.speed * speed;
-            const cx = W * n.xFrac + Math.sin(n.phase) * (W * 0.06);
-            const cy = H * n.yFrac + Math.cos(n.phase * 0.8) * (H * 0.06);
-            const rad = Math.max(W, H) * n.radFrac * (0.92 + 0.08 * Math.sin(n.phase * 1.5));
-            ctx.drawImage(nebulaSprite, cx - rad, cy - rad, rad * 2, rad * 2);
-          }
-          ctx.globalAlpha = 1;
-        }
-
-        // 2. Spawn occasional shooting stars
-        this.spawnShootingStar(timestamp, W, H);
-
-        // 3. Update & Draw Stars with Cross Glints
-        if (this.stars) {
-          const starCount = this.stars.length;
-          for (let i = 0; i < starCount; i++) {
-            const st = this.stars[i];
-            st.y += st.vy * speed;
-
-            // Appear/disappear lifecycle. Instead of teleporting from the
-            // bottom edge back to the top the instant it crosses H+20 (which
-            // reads as the star just popping into existence from nowhere),
-            // a star starts fading OUT a little before it reaches the
-            // bottom, and fades IN again after it's repositioned at the top.
-            if (st.fadeState === 'steady') {
-              if (st.y > H - 60) st.fadeState = 'out';
-            } else if (st.fadeState === 'out') {
-              st.fadeAlpha = Math.max(0, st.fadeAlpha - st.fadeSpeed * speed);
-              if (st.fadeAlpha <= 0 || st.y > H + 20) {
-                st.y = -20;
-                st.x = Math.random() * W;
-                st.fadeState = 'in';
-                st.fadeAlpha = 0;
-              }
-            } else if (st.fadeState === 'in') {
-              st.fadeAlpha = Math.min(1, st.fadeAlpha + st.fadeSpeed * speed);
-              if (st.fadeAlpha >= 1) st.fadeState = 'steady';
-            }
-
-            st.twinklePhase += st.twinkleSpeed * speed;
-            // Breathing twinkle, eased so the star dwells near fully-shown
-            // and fully-hidden longer instead of sweeping straight through
-            // the middle brightness (a plain sine spends most of its time
-            // near the midpoint, which reads as flicker rather than a
-            // deliberate show/hide breath).
-            const rawSin = Math.sin(st.twinklePhase);
-            const eased = Math.sign(rawSin) * Math.pow(Math.abs(rawSin), 0.45);
-            const twinkle = 0.5 + 0.5 * eased;
-            const a = Math.min(1, Math.max(0.08, st.baseAlpha * twinkle * aBoost)) * st.fadeAlpha;
-            if (a <= 0.004) continue;
-
-            const sx = st.x;
-            const sy = st.y;
-
-            // Halo for near stars (layer 2) and hero stars (layer 3) — drawn
-            // from a pre-rendered gradient sprite (see getGlowSprite) instead
-            // of allocating a fresh canvas gradient per star per frame.
-            if (st.layer === 2) {
-              // Round radius + color so nearby stars/frames reuse the same
-              // cached sprite instead of minting a new one constantly.
-              const glowR = Math.round(st.size * 3.2 * 4) / 4;
-              const qr = Math.round(r / 16) * 16, qg = Math.round(g / 16) * 16, qb = Math.round(b / 16) * 16;
-              const sprite = this.getGlowSprite(`l2|${qr},${qg},${qb}`, glowR, [
-                [0, `rgba(${qr},${qg},${qb},0.38)`],
-                [1, `rgba(${qr},${qg},${qb},0)`],
-              ]);
-              ctx.globalAlpha = Math.min(1, a);
-              ctx.drawImage(sprite, sx - glowR, sy - glowR);
-              ctx.globalAlpha = 1;
-            } else if (st.layer === 3) {
-              const glowR = Math.round(st.size * 4.8 * 4) / 4;
-              const qr = Math.round(r / 16) * 16, qg = Math.round(g / 16) * 16, qb = Math.round(b / 16) * 16;
-              const sprite = this.getGlowSprite(`l3|${qr},${qg},${qb}`, glowR, [
-                [0, `rgba(255,255,255,0.7)`],
-                [0.35, `rgba(${qr},${qg},${qb},0.55)`],
-                [1, `rgba(${qr},${qg},${qb},0)`],
-              ]);
-              ctx.globalAlpha = Math.min(1, a);
-              ctx.drawImage(sprite, sx - glowR, sy - glowR);
-              ctx.globalAlpha = 1;
-
-              // Cinematic 4-point cross diffraction spikes (lens flare) on peak
-              // twinkle. Skipped on WebKitGTK, where extra stroke() calls are
-              // disproportionately expensive compared to the drawImage blits
-              // above.
-              if (!IS_WEBKIT_GTK && twinkle > 0.65) {
-                const glintLen = st.size * 3.2 * (twinkle - 0.65) * 2.8;
-                ctx.beginPath();
-                ctx.moveTo(sx - glintLen, sy);
-                ctx.lineTo(sx + glintLen, sy);
-                ctx.moveTo(sx, sy - glintLen);
-                ctx.lineTo(sx, sy + glintLen);
-                ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, a * 0.75)})`;
-                ctx.lineWidth = 0.8;
-                ctx.stroke();
-              }
-            }
-
-            // Core dot
-            ctx.beginPath();
-            ctx.arc(sx, sy, st.size * 0.58, 0, Math.PI * 2);
-            if (st.layer === 3) {
-              ctx.fillStyle = `rgba(255,255,255,${a})`;
-            } else if (st.layer === 2) {
-              ctx.fillStyle = `rgba(${Math.round(240 + r * 0.06)},${Math.round(240 + g * 0.06)},${Math.round(250 + b * 0.02)},${a})`;
-            } else if (st.layer === 1) {
-              ctx.fillStyle = `rgba(255,248,235,${a * 0.9})`;
-            } else {
-              // Distant micro stars with cool ice-blue hue
-              ctx.fillStyle = `rgba(185,215,255,${a * 0.85})`;
-            }
-            ctx.fill();
-          }
-        }
-
-        // 4. Update & Draw Shooting Stars with Stardust Sparks
-        if (this.shootingStars) {
-          for (let i = this.shootingStars.length - 1; i >= 0; i--) {
-            const meteor = this.shootingStars[i];
-            meteor.x += meteor.dx * speed;
-            meteor.y += meteor.dy * speed;
-            meteor.alpha -= meteor.decay * speed;
-            if (meteor.age < 1) meteor.age = Math.min(1, meteor.age + meteor.growRate * speed);
-
-            // Spawn stardust spark trail. Chance lowered and total count
-            // capped — with up to 3 meteors active at once this is the
-            // biggest source of extra per-frame draw calls, so keep it
-            // modest instead of letting it grow unbounded.
-            if (Math.random() < 0.28 && this.stardustSparks && this.stardustSparks.length < 60) {
-              this.stardustSparks.push({
-                x: meteor.x - (Math.random() - 0.5) * 6,
-                y: meteor.y - (Math.random() - 0.5) * 6,
-                dx: (Math.random() - 0.5) * 0.8,
-                dy: (Math.random() - 0.5) * 0.8,
-                alpha: meteor.alpha * 0.8,
-                decay: 0.035 + Math.random() * 0.025,
-                size: 0.8 + Math.random() * 1.2,
-              });
-            }
-
-            if (meteor.alpha <= 0 || meteor.x > W + 150 || meteor.y > H + 150) {
-              this.shootingStars.splice(i, 1);
-              continue;
-            }
-
-            // Tail grows out from the head in 3 distinct stages (1/3 → 2/3
-            // → full length) instead of one continuous smooth ramp, and
-            // instead of the full-length streak appearing instantly.
-            const stageAge = Math.ceil(meteor.age * 3) / 3;
-            const liveLength = meteor.length * stageAge;
-            const headAlpha = stageAge; // head/spark fade in with the same stages
-
-            const dist = Math.hypot(meteor.dx, meteor.dy) || 1;
-            const tailX = meteor.x - (meteor.dx / dist) * liveLength;
-            const tailY = meteor.y - (meteor.dy / dist) * liveLength;
-
-            const mGrd = ctx.createLinearGradient(tailX, tailY, meteor.x, meteor.y);
-            mGrd.addColorStop(0, `rgba(${r},${g},${b},0)`);
-            mGrd.addColorStop(0.65, `rgba(${r},${g},${b},${Math.min(1, meteor.alpha * 0.5 * aBoost * headAlpha)})`);
-            mGrd.addColorStop(1, `rgba(255,255,255,${Math.min(1, meteor.alpha * aBoost * headAlpha)})`);
-
-            ctx.beginPath();
-            ctx.moveTo(tailX, tailY);
-            ctx.lineTo(meteor.x, meteor.y);
-            ctx.strokeStyle = mGrd;
-            ctx.lineWidth = meteor.thickness;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-
-            // Radiant head bloom
-            const headR = meteor.thickness * 3.0;
-            const hGrd = ctx.createRadialGradient(meteor.x, meteor.y, 0, meteor.x, meteor.y, headR);
-            hGrd.addColorStop(0, `rgba(255,255,255,${Math.min(1, meteor.alpha * aBoost * headAlpha)})`);
-            hGrd.addColorStop(0.4, `rgba(${r},${g},${b},${Math.min(1, meteor.alpha * 0.6 * aBoost * headAlpha)})`);
-            hGrd.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = hGrd;
-            ctx.fillRect(meteor.x - headR, meteor.y - headR, headR * 2, headR * 2);
-
-            // Bright pinpoint head spark
-            ctx.beginPath();
-            ctx.arc(meteor.x, meteor.y, meteor.thickness * 1.4, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255,255,255,${Math.min(1, meteor.alpha * aBoost * headAlpha)})`;
-            ctx.fill();
-          }
-        }
-
-        // 5. Update & Draw Stardust Sparks
-        if (this.stardustSparks) {
-          for (let i = this.stardustSparks.length - 1; i >= 0; i--) {
-            const sp = this.stardustSparks[i];
-            sp.x += sp.dx * speed;
-            sp.y += sp.dy * speed;
-            sp.alpha -= sp.decay * speed;
-            if (sp.alpha <= 0) {
-              this.stardustSparks.splice(i, 1);
-              continue;
-            }
-            ctx.beginPath();
-            ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(255,255,255,${Math.min(1, sp.alpha * aBoost)})`;
-            ctx.fill();
-          }
-        }
-
-        ctx.restore();
+        this.drawStarfield(ctx, W, H, r, g, b, speed, aBoost, timestamp);
 
       } else if (animStyle === 'Build Plate') {
         this.drawBuildPlate(ctx, W, H, r, g, b, speed, aBoost);
@@ -20362,7 +20079,6 @@ function wzUpdateFooter() {
   prev.classList.toggle('hidden', step === 1);
   skip.classList.add('hidden');
   next.disabled = false;
-  next.classList.remove('wz-btn-quiet');
   let hintText = '';
   if (step === 1) next.textContent = 'Get started';
   else if (step === 2) next.textContent = 'Continue';
@@ -20379,6 +20095,13 @@ function wzUpdateFooter() {
     skip.classList.remove('hidden');
   }
   if (step !== 4) skip.textContent = 'Skip for now';
+  // Last step: "Open launcher" takes the primary style and the right-hand spot.
+  const last = step === 4;
+  skip.classList.toggle('wz-btn-primary', last);
+  skip.classList.toggle('wz-btn-quiet', !last);
+  skip.style.order = last ? '1' : '';
+  next.classList.toggle('wz-btn-primary', !last);
+  next.classList.toggle('wz-btn-quiet', last);
   if (hint) hint.textContent = hintText;
 }
 
@@ -20429,7 +20152,14 @@ function showSetupStep(step, instant) {
     const sc = target.querySelector('.wz-scroll'); if (sc) sc.scrollTop = 0;
     if (animate) {
       target.classList.add('wz-enter-' + dir);
-      setTimeout(() => target.classList.remove('wz-enter-fwd', 'wz-enter-back'), 900);
+      setTimeout(() => {
+        target.classList.remove('wz-enter-fwd', 'wz-enter-back');
+        // Removing the entry class hands elements back to their own wzFade,
+        // which the browser restarts from invisible (a flash). Skip to its end.
+        target.getAnimations?.({ subtree: true })
+          .filter(a => a.animationName === 'wzFade')
+          .forEach(a => a.finish());
+      }, 900);
     }
     wzBusy = false;
   };
@@ -20633,7 +20363,8 @@ function initSetupWizard() {
     if (e.target.closest('input, textarea, select, button, [role="radio"]')) return;
     if (document.querySelector('.modal-overlay:not(.hidden), .overlay:not(.hidden)')) return;
     const next = $('btn-setup-next');
-    if (next && !next.disabled) { e.preventDefault(); wzNext(); }
+    if (currentSetupStep === WZ_STEPS) { e.preventDefault(); $('btn-setup-skip-step')?.click(); }
+    else if (next && !next.disabled) { e.preventDefault(); wzNext(); }
   });
 
   // Appearance controls
@@ -21554,7 +21285,11 @@ function initAutoUpdate() {
     readyCountdown.classList.remove('hidden');
     readyCountdown.textContent = relaunch ? 'Reopening…' : 'Installing…';
     try {
-      await api.installUpdate(downloadedUpdatePath, relaunch);
+      await api.installUpdate(downloadedUpdatePath, pendingUpdate.version);
+      if (relaunch) {
+        await invoke('restart_into_update');
+        return;
+      }
       // Only reached when relaunch was off and the platform didn't need to
       // exit to finish the swap (Linux/macOS).
       readyCountdown.textContent = 'Update installed — restart the app to use the new version.';
@@ -21636,7 +21371,7 @@ function initAutoUpdate() {
         }
       });
 
-      downloadedUpdatePath = await api.downloadUpdate(pendingUpdate.url);
+      downloadedUpdatePath = await api.downloadUpdate(pendingUpdate.url, pendingUpdate.full);
 
       if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
 

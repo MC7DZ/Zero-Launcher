@@ -491,3 +491,12 @@ html.no-ui-animations .instance-card:active { transform: none; }
 
 /* Top panel follows Settings → corner style */
 #top-bar { border-radius: var(--radius); }
+
+/* Delete confirmation opens above the screenshot preview (z-index 100000) */
+body.screenshot-lightbox-open #instance-confirm-overlay { z-index: 100001; }
+
+/* Window drag hitbox: top 28px of the 38px title bar */
+#custom-titlebar { pointer-events: none; }
+#custom-titlebar .titlebar-drag-area { height: 28px; align-self: flex-start; pointer-events: auto; }
+#custom-titlebar .titlebar-title-text { position: relative; top: 5px; pointer-events: none; }
+#custom-titlebar .titlebar-controls { pointer-events: auto; }

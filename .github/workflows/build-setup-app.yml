@@ -35,10 +35,10 @@ jobs:
           chmod +x dist/ZeroLauncher-Setup-linux
 
       - name: Upload Linux Setup Artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
-          name: ZeroLauncher-Setup-linux
           path: Slint Setup App/dist/ZeroLauncher-Setup-linux
+          archive: false
           if-no-files-found: error
 
   build-windows:
@@ -62,8 +62,8 @@ jobs:
           cp target/release/zero-launcher-setup.exe dist/ZeroLauncher-Setup.exe
 
       - name: Upload Windows Setup Artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
-          name: ZeroLauncher-Setup-windows
           path: Slint Setup App/dist/ZeroLauncher-Setup.exe
+          archive: false
           if-no-files-found: error

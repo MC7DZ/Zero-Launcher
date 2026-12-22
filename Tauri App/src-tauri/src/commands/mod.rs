@@ -13,6 +13,7 @@ pub mod settings;
 pub mod shortcuts;
 pub mod skins;
 pub mod updater;
+pub mod zsync;
 
 use tauri::State;
 use crate::state::AppState;

@@ -359,8 +359,8 @@ html.no-ui-animations .dressing-room-modal {
 
 /* Starfield */
 .bga-stars { position: absolute; top: 0; left: 0; width: 1px; height: 1px; border-radius: 50%; background: transparent; will-change: transform, opacity; }
-.bga-stars-far  { animation: bga-drift 7s ease-in-out infinite alternate, bga-twinkle 3s ease-in-out infinite; }
-.bga-stars-near { width: 2px; height: 2px; animation: bga-drift 4.5s ease-in-out infinite alternate-reverse, bga-twinkle 2.2s ease-in-out infinite 0.6s; }
+.bga-stars-far  { animation: bga-twinkle 3s ease-in-out infinite; }
+.bga-stars-near { width: 2px; height: 2px; animation: bga-twinkle 2.2s ease-in-out infinite 0.6s; }
 @keyframes bga-drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-18px, -6px, 0); } }
 @keyframes bga-twinkle { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 /* Waves */
