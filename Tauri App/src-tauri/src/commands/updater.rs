@@ -341,7 +341,22 @@ pub async fn download_update(
     state: State<'_, AppState>,
     url: String,
     full: Option<bool>,
+    delta_only: Option<bool>,
 ) -> Result<String, String> {
+    // Background updates: zsync or nothing, never a silent full download.
+    if delta_only.unwrap_or(false) {
+        let old = std::env::var_os("APPIMAGE").map(PathBuf::from);
+        return match old {
+            Some(old) if cfg!(target_os = "linux") && !full.unwrap_or(false) => {
+                zsync_download(&app, &state, &url, &old).await.map_err(|e| {
+                    logger::info(&app, &state, LOG_SOURCE, &format!("Background delta update failed: {e}"));
+                    e
+                })
+            }
+            _ => Err("Background update not possible here".to_string()),
+        };
+    }
+
     // Delta updates only work for an AppImage, which gives us the old file.
     if cfg!(target_os = "linux") && !full.unwrap_or(false) {
         if let Some(old) = std::env::var_os("APPIMAGE").map(PathBuf::from) {
@@ -642,6 +657,12 @@ async fn fetch(
     Ok(resp)
 }
 
+/// One line for the update card's file list (and the launcher log).
+fn step(app: &AppHandle, state: &State<'_, AppState>, text: String) {
+    logger::info(app, state, LOG_SOURCE, &text);
+    let _ = app.emit("update-log", text);
+}
+
 /// Rebuild the new AppImage from the old one plus the changed blocks only.
 async fn zsync_download(
     app: &AppHandle,
@@ -649,6 +670,7 @@ async fn zsync_download(
     url: &str,
     old_path: &Path,
 ) -> Result<String, String> {
+    step(app, state, "Getting the zsync file".into());
     let control_url = format!("{url}.zsync");
     let bytes = fetch(app, state, &control_url, None)
         .await?
@@ -657,6 +679,7 @@ async fn zsync_download(
         .map_err(|e| e.to_string())?;
     let control = zsync::parse(&bytes)?;
 
+    step(app, state, "Comparing with your version".into());
     let old_path = old_path.to_path_buf();
     let (control, old, found) = tauri::async_runtime::spawn_blocking(move || {
         let mut old = std::fs::read(&old_path).map_err(|e| format!("can't read old AppImage: {e}"))?;
@@ -668,12 +691,11 @@ async fn zsync_download(
 
     let ranges = zsync::missing_ranges(&control, &found);
     let total: usize = ranges.iter().map(|(s, e)| e - s).sum();
-    logger::info(
+    step(
         app,
         state,
-        LOG_SOURCE,
-        &format!(
-            "Delta update: downloading {:.1} of {:.1} MB",
+        format!(
+            "Downloading {:.1} of {:.1} MB",
             total as f64 / 1_048_576.0,
             control.length as f64 / 1_048_576.0
         ),
@@ -691,7 +713,9 @@ async fn zsync_download(
     drop(old);
 
     let mut done = 0u64;
-    for (start, end) in ranges {
+    let parts = ranges.len();
+    for (n, (start, end)) in ranges.into_iter().enumerate() {
+        step(app, state, format!("Part {}/{parts}: {:.1} MB", n + 1, (end - start) as f64 / 1_048_576.0));
         let mut resp = fetch(app, state, url, Some((start, end))).await?;
         let mut at = start;
         while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
@@ -712,6 +736,7 @@ async fn zsync_download(
         }
     }
 
+    step(app, state, "Checking the new file".into());
     let hash: String = Sha1::digest(&new).iter().map(|b| format!("{b:02x}")).collect();
     if hash != control.sha1 {
         return Err("rebuilt file failed the SHA-1 check".into());

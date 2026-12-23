@@ -5,16 +5,14 @@
 # Usage:
 #   ./build.sh --deps      Install system dependencies (Rust, Node, WebKitGTK, etc.)
 #   ./build.sh --release   Build the app in release mode (produces AppImage + deb)
+#   ./build.sh --buildrun  Build in release mode, then run the AppImage
 #   ./build.sh --debug     Build the app in debug mode (faster, unoptimized)
 #   ./build.sh --all       Run --deps then --release
 #
-# This script targets Debian/Ubuntu-based systems (apt) and is built/tested
-# against Ubuntu 20.04 (glibc/webkit baseline chosen for AppImage
-# compatibility with older distros — AppImages built here will also run
-# fine on newer distros, since glibc is backward-compatible). Ubuntu 20.04
-# ships libwebkit2gtk-4.0 rather than the 4.1 package used on 22.04+, so
-# this script installs whichever of the two is available and builds
-# against it accordingly (see WEBKIT_PKG below).
+# Supports apt (Debian, Ubuntu, Mint), dnf (Fedora), pacman (Arch, Manjaro)
+# and zypper (openSUSE). An AppImage only runs on systems with the same or a
+# newer glibc than the build machine, so build releases on an old distro
+# (e.g. Ubuntu 22.04).
 
 set -euo pipefail
 
@@ -47,7 +45,7 @@ err() {
     exit 1
 }
 
-install_deps() {
+install_apt() {
     log "Updating package lists"
     sudo apt-get update
 
@@ -98,6 +96,42 @@ install_deps() {
             fi
         done
     fi
+}
+
+install_dnf() {
+    sudo dnf install -y gcc gcc-c++ make pkgconf-pkg-config curl wget file patchelf \
+        fuse fuse-libs desktop-file-utils ca-certificates openssl-devel gtk3-devel \
+        webkit2gtk4.1-devel libappindicator-gtk3-devel librsvg2-devel libxdo-devel \
+        nodejs npm
+}
+
+install_pacman() {
+    # -Syu: installing on a partially upgraded Arch system can break it.
+    sudo pacman -Syu --needed --noconfirm base-devel curl wget file patchelf \
+        fuse2 desktop-file-utils ca-certificates openssl gtk3 webkit2gtk-4.1 \
+        libappindicator-gtk3 librsvg xdotool nodejs npm
+}
+
+install_zypper() {
+    sudo zypper --non-interactive install -t pattern devel_basis
+    sudo zypper --non-interactive install curl wget file patchelf fuse libfuse2 \
+        desktop-file-utils ca-certificates libopenssl-devel gtk3-devel \
+        webkit2gtk3-devel libayatana-appindicator3-devel librsvg-devel \
+        xdotool-devel nodejs-default npm-default
+}
+
+install_deps() {
+    if command -v apt-get >/dev/null 2>&1; then
+        install_apt
+    elif command -v dnf >/dev/null 2>&1; then
+        install_dnf
+    elif command -v pacman >/dev/null 2>&1; then
+        install_pacman
+    elif command -v zypper >/dev/null 2>&1; then
+        install_zypper
+    else
+        err "Unsupported distro. Install WebKitGTK 4.1, GTK 3, Node.js 18+ and Rust yourself, then run ./build.sh --release"
+    fi
 
     if ! command -v node >/dev/null 2>&1; then
         log "Installing Node.js 20"
@@ -125,6 +159,11 @@ install_deps() {
 build_app() {
     local mode="$1"
 
+    # A freshly installed Rust isn't on PATH in new shells until re-login.
+    if [ -f "$HOME/.cargo/env" ]; then
+        source "$HOME/.cargo/env"
+    fi
+
     if [ ! -d node_modules ]; then
         log "node_modules missing, running npm install first"
         npm install
@@ -149,12 +188,29 @@ build_app() {
     find src-tauri/target/*/bundle -type f \( -iname "*.AppImage" -o -iname "*.deb" \) 2>/dev/null || true
 }
 
+run_app() {
+    local dir="src-tauri/target/release/bundle/appimage"
+    local app copy_dir="$HOME/.cache/zerolauncher-test"
+    # Newest one, in case builds of older versions are still there.
+    app="$(ls -t "$dir"/*.AppImage 2>/dev/null | head -n 1)" || true
+    [ -n "$app" ] || err "No AppImage found in $dir"
+
+    # Run a copy: rebuilding, or a self-update, must not touch the build output.
+    mkdir -p "$copy_dir"
+    cp --remove-destination "$app" "$copy_dir/"
+    app="$copy_dir/$(basename "$app")"
+    chmod +x "$app"
+    log "Running $app"
+    "$app"
+}
+
 usage() {
     cat <<EOF
 Usage: $0 [OPTION]
 
   --deps       Install system dependencies (Rust, Node, WebKitGTK, etc.)
   --release    Build the app in release mode
+  --buildrun   Build in release mode, then run the AppImage
   --debug      Build the app in debug mode
   --all        Run --deps then --release
   -h, --help   Show this help message
@@ -172,6 +228,10 @@ case "$1" in
         ;;
     --release)
         build_app "release"
+        ;;
+    --buildrun)
+        build_app "release"
+        run_app
         ;;
     --debug)
         build_app "debug"

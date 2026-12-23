@@ -554,7 +554,7 @@ const api = {
   getLauncherVersion: () => invoke('get_launcher_version'),
   getSystemInfo: () => invoke('get_system_info'),
   checkForUpdate: () => invoke('check_for_update'),
-  downloadUpdate: (url, full) => invoke('download_update', { url, full }),
+  downloadUpdate: (url, full, deltaOnly) => invoke('download_update', { url, full, deltaOnly }),
   installUpdate: (downloadedPath, version) => invoke('install_update', { downloadedPath, version }),
   stagedUpdate: () => invoke('staged_update'),
   restartIntoUpdate: () => invoke('restart_into_update'),
@@ -21218,8 +21218,8 @@ function initUpdateConsentPrompt() {
       // They just opted in — go ahead and run the check now instead of
       // waiting for the next launch.
       api.checkForUpdate().then((update) => {
-        if (update && typeof window.__ZL_showUpdatePrompt === 'function') {
-          window.__ZL_showUpdatePrompt(update);
+        if (update && typeof window.__ZL_autoUpdate === 'function') {
+          window.__ZL_autoUpdate(update);
         }
       }).catch(() => {});
     }
@@ -21365,7 +21365,78 @@ function initAutoUpdate() {
     closeBtn.style.visibility = 'visible';
     overlay.classList.remove('hidden');
   };
-  window.__ZL_showUpdatePrompt = showUpdatePrompt;
+  // Not forced: try zsync quietly and install it for the next launch.
+  // Forced, or zsync not possible: show the normal update window.
+  let backgroundUpdate = null;
+  let updateDownloading = false;
+  const downloadInManager = async (update, deltaOnly) => {
+    const id = 'launcher-update';
+    const title = `Launcher update v${update.version}`;
+    updateDownloading = true;
+    dlWidgetGeneric?.begin(id, title, deltaOnly ? 'Comparing with your version…' : 'Connecting…', { noCancel: true });
+    let last = null;
+    let speed = 0;
+    let unlisten = null;
+    let unlistenLog = null;
+    try {
+      unlistenLog = await listen('update-log', (event) => dlWidgetGeneric?.fileDone(id, event.payload, true));
+      unlisten = await listen('update-download-progress', (event) => {
+        const { downloaded_bytes: done, total_bytes: total } = event.payload || {};
+        const now = Date.now();
+        if (last && now - last.time < 500 && done !== total) return;
+        if (last && now > last.time && done >= last.done) {
+          const current = ((done - last.done) * 1000) / (now - last.time);
+          speed = speed ? speed * 0.7 + current * 0.3 : current;
+        }
+        last = { time: now, done };
+        dlWidgetGeneric?.update(id, title, 'Downloading', total ? (done / total) * 100 : null, {
+          speed: fmtSpeed(speed),
+          eta: total && speed ? fmtEta((total - done) / speed) : '—',
+          downloaded: total ? `${fmtBytes(done)} / ${fmtBytes(total)}` : fmtBytes(done),
+        });
+      });
+      const path = await api.downloadUpdate(update.url, update.full, deltaOnly);
+      dlWidgetGeneric?.end(id, true, 'Update downloaded');
+      return path;
+    } catch (e) {
+      dlWidgetGeneric?.fileDone(id, `Failed: ${e}`, false);
+      dlWidgetGeneric?.end(id, false, 'Update download failed');
+      throw e;
+    } finally {
+      updateDownloading = false;
+      if (unlisten) unlisten();
+      if (unlistenLog) unlistenLog();
+    }
+  };
+  const runBackgroundUpdate = async (update) => {
+    try {
+      if (await api.stagedUpdate()) return;
+      if (update.full) return showUpdatePrompt(update);
+      let path;
+      try {
+        path = await downloadInManager(update, true);
+      } catch (e) {
+        return showUpdatePrompt(update);
+      }
+      await api.installUpdate(path, update.version);
+      showToast(`Update v${update.version} is ready. It will be used the next time you open the launcher.`, 'success');
+    } catch (e) {
+      console.error('Background update failed:', e);
+      showUpdatePrompt(update);
+    }
+  };
+  window.__ZL_autoUpdate = (update) => {
+    if (!backgroundUpdate) {
+      backgroundUpdate = runBackgroundUpdate(update).finally(() => { backgroundUpdate = null; });
+    }
+  };
+  // A manual check must not start a second download on top of a background one.
+  window.__ZL_showUpdatePrompt = async (update) => {
+    if (backgroundUpdate || updateDownloading) return showToast('The update is already downloading in the background.', 'info');
+    const staged = await api.stagedUpdate();
+    if (staged) return showToast(`Update v${staged} is installed. Restart the launcher to use it.`, 'info');
+    showUpdatePrompt(update);
+  };
 
   const clearReadyCountdown = () => {
     if (readyCountdownTimer) { clearInterval(readyCountdownTimer); readyCountdownTimer = null; }
@@ -21446,41 +21517,16 @@ function initAutoUpdate() {
   readyReopenBtn.addEventListener('click', () => doInstall(true));
 
   yesBtn.addEventListener('click', async () => {
-    if (!pendingUpdate) return;
-    promptView.classList.add('hidden');
-    progressView.classList.remove('hidden');
-    progressBar.style.width = '0%';
-    progressPct.textContent = '0%';
-    progressLabel.textContent = 'Downloading update…';
-    closeBtn.style.visibility = 'hidden';
-
+    if (!pendingUpdate || updateDownloading) return;
+    overlay.classList.add('hidden');
     try {
-      unlistenProgress = await listen('update-download-progress', (event) => {
-        const { downloaded_bytes, total_bytes } = event.payload || {};
-        if (total_bytes) {
-          const pct = Math.min(100, Math.round((downloaded_bytes / total_bytes) * 100));
-          progressBar.style.width = `${pct}%`;
-          progressPct.textContent = `${pct}%`;
-        } else {
-          // No content-length header — show bytes downloaded instead of a %.
-          progressPct.textContent = `${(downloaded_bytes / 1048576).toFixed(1)} MB`;
-        }
-      });
-
-      downloadedUpdatePath = await api.downloadUpdate(pendingUpdate.url, pendingUpdate.full);
-
-      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
-
-      const relaunch = !!(relaunchToggle && relaunchToggle.checked);
-      showUpdateReady(relaunch);
+      downloadedUpdatePath = await downloadInManager(pendingUpdate, false);
+      promptView.classList.add('hidden');
+      overlay.classList.remove('hidden');
+      showUpdateReady(!!(relaunchToggle && relaunchToggle.checked));
     } catch (e) {
       console.error('Update download failed:', e);
-      // The backend keeps whatever was already downloaded and resumes from
-      // there next time, so closing this and trying again (from the prompt
-      // or Settings → Check for updates) doesn't restart from 0.
-      progressLabel.textContent = `Update failed: ${e} — your progress was saved, try again and it'll resume.`;
-      closeBtn.style.visibility = 'visible';
-      if (unlistenProgress) { unlistenProgress(); unlistenProgress = null; }
+      showToast(`Update failed: ${e}. Try again from Settings.`, 'error');
     }
   });
 }
@@ -21782,8 +21828,8 @@ function initUpdateChecker() {
     api.checkForUpdate()
       .then((update) => {
         if (!update) return;
-        if (typeof window.__ZL_showUpdatePrompt === 'function') {
-          window.__ZL_showUpdatePrompt(update);
+        if (typeof window.__ZL_autoUpdate === 'function') {
+          window.__ZL_autoUpdate(update);
         } else {
           console.error('showUpdatePrompt is not available (initAutoUpdate may not have run)');
         }

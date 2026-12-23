@@ -61,7 +61,7 @@ pub fn parse(data: &[u8]) -> Result<Control, String> {
 pub fn find_blocks(c: &Control, old: &mut Vec<u8>) -> Vec<Option<usize>> {
     let bs = c.block_size;
     let mut found = vec![None; c.sums.len()];
-    old.resize(old.len() + bs * 2, 0);
+    old.resize(old.len() + bs * 3, 0);
     let mask = u32::MAX >> (8 * (4 - c.weak_len));
     let mut table: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, (weak, _)) in c.sums.iter().enumerate() {
@@ -78,9 +78,17 @@ pub fn find_blocks(c: &Control, old: &mut Vec<u8>) -> Vec<Option<usize>> {
     let key = |a: u16, b: u16| ((a as u32) << 16 | b as u32) & mask;
     let strong = |block: &[u8]| Md4::digest(block)[..c.strong_len].to_vec();
 
+    let roll = |(a, b): (u16, u16), out: u8, inc: u8| {
+        let a = a.wrapping_sub(out as u16).wrapping_add(inc as u16);
+        let b = b.wrapping_sub((bs as u16).wrapping_mul(out as u16)).wrapping_add(a);
+        (a, b)
+    };
+
     let mut p = 0;
+    // Weak checksums of the block at `p` and of the one right after it.
     let (mut a, mut b) = weak_of(&old[..bs]);
-    while p + bs <= old.len() {
+    let mut after_sum = weak_of(&old[bs..bs * 2]);
+    while p + bs * 2 <= old.len() {
         let mut hit = false;
         if let Some(bucket) = table.get_mut(&key(a, b)) {
             let mut md: Option<Vec<u8>> = None;
@@ -88,6 +96,14 @@ pub fn find_blocks(c: &Control, old: &mut Vec<u8>) -> Vec<Option<usize>> {
             bucket.retain(|&i| {
                 if found[i].is_some() {
                     return false;
+                }
+                // Cheap rejection first: MD4 is by far the most expensive step.
+                if c.seq == 2
+                    && i + 1 < c.sums.len()
+                    && !(i > 0 && p >= bs && found[i - 1] == Some(p - bs))
+                    && key(after_sum.0, after_sum.1) != c.sums[i + 1].0
+                {
+                    return true;
                 }
                 if *md.get_or_insert_with(|| strong(&old[p..p + bs])) != c.sums[i].1 {
                     return true;
@@ -112,16 +128,16 @@ pub fn find_blocks(c: &Control, old: &mut Vec<u8>) -> Vec<Option<usize>> {
                 false
             });
         }
-        if hit && p + bs * 2 <= old.len() {
+        if hit && p + bs * 3 <= old.len() {
             p += bs;
             (a, b) = weak_of(&old[p..p + bs]);
+            after_sum = weak_of(&old[p + bs..p + bs * 2]);
         } else {
-            if p + bs >= old.len() {
+            if p + bs * 2 >= old.len() {
                 break;
             }
-            let (out, inc) = (old[p] as u16, old[p + bs] as u16);
-            a = a.wrapping_sub(out).wrapping_add(inc);
-            b = b.wrapping_sub((bs as u16).wrapping_mul(out)).wrapping_add(a);
+            (a, b) = roll((a, b), old[p], old[p + bs]);
+            after_sum = roll(after_sum, old[p + bs], old[p + bs * 2]);
             p += 1;
         }
     }
