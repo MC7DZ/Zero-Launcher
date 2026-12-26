@@ -241,7 +241,13 @@ pub fn run() {
             true
         };
 
-        if hw_accel {
+        // ChromeOS Linux (Crostini) runs in a VM with a virtual GPU, where the
+        // GPU path can leave the page blank before any JavaScript runs.
+        // Use software rendering there, whatever the saved setting says.
+        let is_crostini = std::path::Path::new("/opt/google/cros-containers").exists()
+            || std::path::Path::new("/dev/.cros_milestone").exists();
+
+        if hw_accel && !is_crostini {
             // Hardware acceleration enabled:
             // Do NOT set WEBKIT_FORCE_COMPOSITING_MODE=1. Forcing compositing mode
             // bypasses partial-damage checks and forces full buffer swaps on every
@@ -258,7 +264,7 @@ pub fn run() {
                 std::env::set_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
             }
         } else {
-            // Software rendering fallback if user opts out in Settings
+            // Software rendering: user opted out in Settings, or running on Crostini
             std::env::remove_var("WEBKIT_FORCE_COMPOSITING_MODE");
             std::env::remove_var("WEBKIT_DMABUF_RENDERER_FORCE_SHM");
             std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
