@@ -849,8 +849,11 @@ struct Staged {
 }
 
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
+#[cfg(target_os = "windows")]
+static HELPER_SPAWNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const MARKER: &str = "pending-update.txt";
+const HELPER_FLAG: &str = "--apply-update";
 
 pub fn update_is_staged() -> bool {
     STAGED.lock().unwrap_or_else(|e| e.into_inner()).is_some()
@@ -874,52 +877,342 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub fn cleanup_old_executable() {
+pub fn cleanup_old_executable(data_dir: &Path) {
     if let Ok(exe) = running_exe() {
         let _ = std::fs::remove_file(with_suffix(&exe, ".old"));
+        let _ = std::fs::remove_file(with_suffix(&exe, ".new"));
+    }
+    let updates_dir = data_dir.join("updates");
+    if let Ok(entries) = std::fs::read_dir(&updates_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if name_str.starts_with("ZeroLauncher-Updater") && name_str.ends_with(".exe") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
     }
 }
 
+fn is_busy_for_update_restart(state: &AppState) -> bool {
+    let game_running = state
+        .running_instances
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(|info| info.running);
+    if game_running {
+        return true;
+    }
+    if state.active_downloads.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        return true;
+    }
+    if !state
+        .install_controls
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_empty()
+    {
+        return true;
+    }
+    let active_generic = state
+        .generic_cancels
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(|flag| !flag.load(std::sync::atomic::Ordering::Relaxed));
+    if active_generic {
+        return true;
+    }
+    false
+}
+
 fn replace_executable(downloaded: &Path, exe: &Path) -> Result<(), String> {
+    if !downloaded.is_file() {
+        return Err("Downloaded update file is missing.".to_string());
+    }
     let new = with_suffix(exe, ".new");
     let old = with_suffix(exe, ".old");
     std::fs::copy(downloaded, &new).map_err(|e| format!("Failed to copy update: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))
-            .map_err(|e| format!("Failed to make update executable: {e}"))?;
+        if let Err(e) = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)) {
+            let _ = std::fs::remove_file(&new);
+            return Err(format!("Failed to make update executable: {e}"));
+        }
     }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(exe, &old).map_err(|e| format!("Failed to move old version aside: {e}"))?;
+    if let Err(e) = std::fs::rename(exe, &old) {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("Failed to move old version aside: {e}"));
+    }
     if let Err(e) = std::fs::rename(&new, exe) {
         let _ = std::fs::rename(&old, exe);
+        let _ = std::fs::remove_file(&new);
         return Err(format!("Failed to put new version in place: {e}"));
     }
     let _ = std::fs::remove_file(downloaded);
     Ok(())
 }
 
-pub fn apply_pending_update(app: &AppHandle) {
-    let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(s) = staged.as_mut() else { return };
-    let Some(downloaded) = s.pending.take() else { return };
-    let state = app.state::<AppState>();
-    match replace_executable(&downloaded, &s.exe) {
-        Ok(()) => {
-            let _ = std::fs::remove_file(state.data_dir.join("updates").join(MARKER));
-            logger::info(app, &state, LOG_SOURCE, &format!("Update {} installed", s.version));
+#[cfg(target_os = "windows")]
+fn wait_for_pid_exit(pid: u32) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !handle.is_null() {
+            let _ = WaitForSingleObject(handle, 30_000);
+            CloseHandle(handle);
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(300));
         }
-        Err(e) => {
-            s.pending = Some(downloaded);
-            logger::error(app, &state, LOG_SOURCE, &format!("Install failed: {e}"));
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wait_for_pid_exit(_pid: u32) {
+    std::thread::sleep(std::time::Duration::from_millis(300));
+}
+
+pub fn maybe_run_update_helper() -> bool {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if !args.iter().any(|a| a == HELPER_FLAG) {
+        return false;
+    }
+
+    let mut pid: Option<u32> = None;
+    let mut target: Option<PathBuf> = None;
+    let mut source: Option<PathBuf> = None;
+    let mut marker: Option<PathBuf> = None;
+    let mut reopen = false;
+
+    let mut i = 1;
+    while i < args.len() {
+        let key = args[i].to_string_lossy();
+        match key.as_ref() {
+            "--pid" => {
+                if let Some(val) = args.get(i + 1) {
+                    pid = val.to_string_lossy().parse::<u32>().ok();
+                    i += 1;
+                }
+            }
+            "--target" => {
+                if let Some(val) = args.get(i + 1) {
+                    target = Some(PathBuf::from(val));
+                    i += 1;
+                }
+            }
+            "--source" => {
+                if let Some(val) = args.get(i + 1) {
+                    source = Some(PathBuf::from(val));
+                    i += 1;
+                }
+            }
+            "--marker" => {
+                if let Some(val) = args.get(i + 1) {
+                    marker = Some(PathBuf::from(val));
+                    i += 1;
+                }
+            }
+            "--reopen" => {
+                if let Some(val) = args.get(i + 1) {
+                    reopen = val == "1" || val == "true";
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    if let Some(parent_pid) = pid {
+        wait_for_pid_exit(parent_pid);
+    }
+
+    let (Some(target), Some(source)) = (target, source) else {
+        return true;
+    };
+
+    let mut replaced = false;
+    for attempt in 0..12 {
+        match replace_executable(&source, &target) {
+            Ok(()) => {
+                replaced = true;
+                break;
+            }
+            Err(_) if attempt < 11 => {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            Err(_) => break,
+        }
+    }
+
+    if let Some(m) = marker {
+        let _ = std::fs::remove_file(m);
+    }
+
+    if replaced {
+        let _ = std::fs::remove_file(with_suffix(&target, ".old"));
+        if reopen {
+            let _ = std::process::Command::new(&target).spawn();
+        }
+    } else {
+        // Ensure the old version is in place if a partial move happened.
+        if !target.exists() {
+            let old = with_suffix(&target, ".old");
+            if old.exists() {
+                let _ = std::fs::rename(&old, &target);
+            }
+        }
+        if reopen && target.exists() {
+            let _ = std::process::Command::new(&target).spawn();
+        }
+    }
+
+    true
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_windows_update_helper(
+    data_dir: &Path,
+    exe: &Path,
+    downloaded: &Path,
+    reopen: bool,
+) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let current_exe =
+        std::env::current_exe().map_err(|e| format!("Failed to locate running exe: {e}"))?;
+    let updates_dir = data_dir.join("updates");
+    std::fs::create_dir_all(&updates_dir)
+        .map_err(|e| format!("Failed to create updates folder: {e}"))?;
+
+    let primary_helper = updates_dir.join("ZeroLauncher-Updater.exe");
+    let helper_exe = match std::fs::copy(&current_exe, &primary_helper) {
+        Ok(_) => primary_helper,
+        Err(_) => {
+            let fallback = updates_dir.join(format!("ZeroLauncher-Updater-{}.exe", std::process::id()));
+            std::fs::copy(&current_exe, &fallback)
+                .map_err(|e| format!("Failed to prepare update helper: {e}"))?;
+            fallback
+        }
+    };
+
+    let marker = updates_dir.join(MARKER);
+    let pid = std::process::id().to_string();
+
+    let mut cmd = std::process::Command::new(&helper_exe);
+    cmd.arg(HELPER_FLAG)
+        .arg("--pid")
+        .arg(pid)
+        .arg("--target")
+        .arg(exe)
+        .arg("--source")
+        .arg(downloaded)
+        .arg("--marker")
+        .arg(marker)
+        .arg("--reopen")
+        .arg(if reopen { "1" } else { "0" })
+        .creation_flags(CREATE_NO_WINDOW);
+
+    cmd.spawn()
+        .map_err(|e| format!("Failed to start update helper: {e}"))?;
+    Ok(())
+}
+
+pub fn apply_pending_update(app: &AppHandle) {
+    #[cfg(target_os = "windows")]
+    {
+        if HELPER_SPAWNED.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = staged.as_mut() else { return };
+        let Some(downloaded) = s.pending.take() else { return };
+        let state = app.state::<AppState>();
+        match spawn_windows_update_helper(&state.data_dir, &s.exe, &downloaded, false) {
+            Ok(()) => {
+                HELPER_SPAWNED.store(true, std::sync::atomic::Ordering::SeqCst);
+                logger::info(
+                    app,
+                    &state,
+                    LOG_SOURCE,
+                    &format!("Started update helper for v{} (no reopen)", s.version),
+                );
+            }
+            Err(e) => {
+                s.pending = Some(downloaded);
+                logger::error(app, &state, LOG_SOURCE, &format!("Helper launch failed: {e}"));
+            }
+        }
+        return;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = staged.as_mut() else { return };
+        let Some(downloaded) = s.pending.take() else { return };
+        let state = app.state::<AppState>();
+        match replace_executable(&downloaded, &s.exe) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(state.data_dir.join("updates").join(MARKER));
+                logger::info(app, &state, LOG_SOURCE, &format!("Update {} installed", s.version));
+            }
+            Err(e) => {
+                s.pending = Some(downloaded);
+                logger::error(app, &state, LOG_SOURCE, &format!("Install failed: {e}"));
+            }
         }
     }
 }
 
 #[tauri::command]
-pub fn apply_staged_update(app: AppHandle) {
-    apply_pending_update(&app);
+pub fn apply_staged_update(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    if is_busy_for_update_restart(&state) {
+        return Ok(false);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = staged.as_mut() else {
+            return Ok(true);
+        };
+        let Some(downloaded) = s.pending.take() else {
+            return Ok(true);
+        };
+        let exe = s.exe.clone();
+        let version = s.version.clone();
+        if let Err(e) = spawn_windows_update_helper(&state.data_dir, &exe, &downloaded, true) {
+            s.pending = Some(downloaded);
+            logger::error(&app, &state, LOG_SOURCE, &format!("Idle update helper failed: {e}"));
+            return Err(e);
+        }
+        HELPER_SPAWNED.store(true, std::sync::atomic::Ordering::SeqCst);
+        logger::info(
+            &app,
+            &state,
+            LOG_SOURCE,
+            &format!("User idle — closing launcher to apply v{version} and reopen"),
+        );
+        drop(staged);
+        tauri_plugin_single_instance::destroy(&app);
+        app.exit(0);
+        Ok(true)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = state;
+        apply_pending_update(&app);
+        Ok(true)
+    }
 }
 
 pub fn apply_leftover_update(app: &AppHandle, data_dir: &Path) {
@@ -928,14 +1221,33 @@ pub fn apply_leftover_update(app: &AppHandle, data_dir: &Path) {
     let _ = std::fs::remove_file(&marker);
     let Some((version, path)) = text.split_once('\n') else { return };
     let Ok(exe) = running_exe() else { return };
-    if !version_is_newer(version, env!("CARGO_PKG_VERSION"))
-        || replace_executable(Path::new(path), &exe).is_err()
-    {
+    if !version_is_newer(version, env!("CARGO_PKG_VERSION")) {
         return;
     }
-    tauri_plugin_single_instance::destroy(app);
-    if std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn().is_ok() {
-        std::process::exit(0);
+
+    #[cfg(target_os = "windows")]
+    {
+        let downloaded = Path::new(path);
+        if !downloaded.is_file() {
+            return;
+        }
+        if spawn_windows_update_helper(data_dir, &exe, downloaded, true).is_ok() {
+            HELPER_SPAWNED.store(true, std::sync::atomic::Ordering::SeqCst);
+            tauri_plugin_single_instance::destroy(app);
+            std::process::exit(0);
+        }
+        return;
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        if replace_executable(Path::new(path), &exe).is_err() {
+            return;
+        }
+        tauri_plugin_single_instance::destroy(app);
+        if std::process::Command::new(&exe).args(std::env::args_os().skip(1)).spawn().is_ok() {
+            std::process::exit(0);
+        }
     }
 }
 
@@ -969,18 +1281,56 @@ pub fn install_update(
 }
 
 #[tauri::command]
-pub fn restart_into_update(app: AppHandle) -> Result<(), String> {
-    apply_pending_update(&app);
-    let exe = STAGED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(|s| s.exe.clone())
-        .ok_or_else(|| "No update is waiting.".to_string())?;
-    tauri_plugin_single_instance::destroy(&app);
-    std::process::Command::new(exe)
-        .spawn()
-        .map_err(|e| format!("Failed to restart: {e}"))?;
-    app.exit(0);
-    Ok(())
+pub fn restart_into_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if is_busy_for_update_restart(&state) {
+        return Err(
+            "Cannot restart while a game is running or a download/install is in progress."
+                .to_string(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut staged = STAGED.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(s) = staged.as_mut() else {
+            return Err("No update is waiting.".to_string());
+        };
+        let exe = s.exe.clone();
+        if let Some(downloaded) = s.pending.take() {
+            if let Err(e) = spawn_windows_update_helper(&state.data_dir, &exe, &downloaded, true) {
+                s.pending = Some(downloaded);
+                return Err(e);
+            }
+            HELPER_SPAWNED.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(staged);
+            tauri_plugin_single_instance::destroy(&app);
+            app.exit(0);
+            return Ok(());
+        }
+        drop(staged);
+        tauri_plugin_single_instance::destroy(&app);
+        std::process::Command::new(exe)
+            .spawn()
+            .map_err(|e| format!("Failed to restart: {e}"))?;
+        app.exit(0);
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = state;
+        apply_pending_update(&app);
+        let exe = STAGED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|s| s.exe.clone())
+            .ok_or_else(|| "No update is waiting.".to_string())?;
+        tauri_plugin_single_instance::destroy(&app);
+        std::process::Command::new(exe)
+            .spawn()
+            .map_err(|e| format!("Failed to restart: {e}"))?;
+        app.exit(0);
+        Ok(())
+    }
 }

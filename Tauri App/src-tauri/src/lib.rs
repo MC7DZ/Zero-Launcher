@@ -289,6 +289,10 @@ pub fn run() {
         glib::set_application_name("Zero Launcher");
     }
 
+    if commands::updater::maybe_run_update_helper() {
+        return;
+    }
+
     // Windows equivalent of the Wayland app_id problem above: without an
     // explicit AppUserModelID, Windows has no reliable way to know that
     // *this* running process and the Desktop/Start Menu .lnk shortcuts
@@ -392,7 +396,7 @@ pub fn run() {
 
             // Initialize app state with persistence in the platform data dir
             // Must run before AppState::new, which archives the previous latest.log.
-            commands::updater::cleanup_old_executable();
+            commands::updater::cleanup_old_executable(&data_dir);
             commands::updater::apply_leftover_update(app.handle(), &data_dir);
             crashlog::install_files(&data_dir);
             let state = AppState::new(data_dir.clone());

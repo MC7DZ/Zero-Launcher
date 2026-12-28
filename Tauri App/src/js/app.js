@@ -21566,23 +21566,56 @@ function initAutoUpdate() {
       if (unlistenLog) unlistenLog();
     }
   };
+  const isBusyForUpdateRestart = () => {
+    if (updateDownloading) return true;
+    if (activeDownloadInProgress || javaInstallInProgress || launchVerifyInProgress) return true;
+    if (dlWidgetGeneric && typeof dlWidgetGeneric.busy === 'function' && dlWidgetGeneric.busy()) return true;
+    if (Array.isArray(runningInstancesCache) && runningInstancesCache.some((i) => i.running)) return true;
+    const playBtn = document.getElementById('btn-play');
+    if (playBtn && playBtn.dataset && playBtn.dataset.launching === '1') return true;
+    return false;
+  };
   const waitForIdleAndApplyUpdate = () => {
     if (!api.applyStagedUpdate) return;
     let idleTimer = null;
+    let lastInputAt = Date.now();
+    let applying = false;
+    const BUSY_RECHECK_MS = 5000;
     const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'];
     const cleanup = () => {
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
       events.forEach((evt) => window.removeEventListener(evt, resetTimer, true));
     };
-    const resetTimer = () => {
+    const tryApply = async () => {
+      if (applying) return;
+      if (isBusyForUpdateRestart() || Date.now() - lastInputAt < UPDATE_IDLE_MS) {
+        scheduleCheck(BUSY_RECHECK_MS);
+        return;
+      }
+      applying = true;
+      try {
+        const applied = await api.applyStagedUpdate();
+        if (applied !== false) {
+          cleanup();
+          return;
+        }
+      } catch (_) {
+        // Keep waiting and retry if the backend deferred or hit a transient error.
+      } finally {
+        applying = false;
+      }
+      scheduleCheck(BUSY_RECHECK_MS);
+    };
+    const scheduleCheck = (delay) => {
       if (idleTimer) clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        cleanup();
-        api.applyStagedUpdate().catch(() => {});
-      }, UPDATE_IDLE_MS);
+      idleTimer = setTimeout(tryApply, delay);
+    };
+    const resetTimer = () => {
+      lastInputAt = Date.now();
+      scheduleCheck(UPDATE_IDLE_MS);
     };
     events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true, capture: true }));
-    resetTimer();
+    scheduleCheck(UPDATE_IDLE_MS);
   };
   const runBackgroundUpdate = async (update) => {
     try {
