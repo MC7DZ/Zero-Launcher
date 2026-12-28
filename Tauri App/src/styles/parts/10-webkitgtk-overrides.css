@@ -273,6 +273,37 @@ html.no-ui-animations .dressing-room-modal {
   animation: am-win-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
 }
 
+/* ═══ Changelogs window: same animation as the Accounts Manager ═══ */
+#changelogs-overlay {
+  transition: none;
+}
+#changelogs-overlay:not(.hidden) {
+  animation: am-backdrop-in 0.24s ease both;
+}
+#changelogs-overlay.closing {
+  animation: am-backdrop-out 0.2s ease both;
+  pointer-events: none;
+}
+#changelogs-overlay:not(.hidden) .changelogs-modal-card {
+  opacity: 1;
+  transform: none;
+  will-change: transform, opacity;
+  animation: am-win-in 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+#changelogs-overlay.closing .changelogs-modal-card {
+  animation: am-win-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+}
+html.no-ui-animations #changelogs-overlay,
+html.no-ui-animations #changelogs-overlay .changelogs-modal-card {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #changelogs-overlay,
+  #changelogs-overlay .changelogs-modal-card {
+    animation-duration: 0.01s !important;
+  }
+}
+
 /* ═══ Reset-settings / generic confirm dialog must sit above the Settings window ═══ */
 #instance-confirm-overlay {
   z-index: 10300;

@@ -123,6 +123,14 @@ pub struct ChangelogEntry {
     pub notes: Vec<String>,
 }
 
+/// All versions and their changelogs from the update manifest.
+#[derive(Debug, Serialize, Clone)]
+pub struct AllChangelogsResponse {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub entries: Vec<ChangelogEntry>,
+}
+
 /// What the frontend gets back when an update is available.
 #[derive(Debug, Serialize, Clone)]
 pub struct UpdateAvailable {
@@ -205,26 +213,12 @@ fn current_os_key() -> &'static str {
     }
 }
 
-/// Check the manifest for a newer version than the one currently running.
-/// Returns `Ok(None)` (not an error) if there's no manifest entry for this
-/// OS, or the manifest version isn't newer — the frontend just does nothing
-/// in that case. Network/parse failures ARE returned as `Err` so callers
-/// can choose to ignore them quietly on a background startup check.
-#[tauri::command]
-pub async fn check_for_update(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<UpdateAvailable>, String> {
-    let current_version = env!("CARGO_PKG_VERSION");
-    let os_key = current_os_key();
-    logger::info(
-        &app,
-        &state,
-        LOG_SOURCE,
-        &format!("Checking for updates (running {current_version}, os={os_key})"),
-    );
-
-    let resp = network::send(&app, &state, "Update manifest fetch", |client| {
+async fn fetch_manifest(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    label: &str,
+) -> Result<UpdateManifest, String> {
+    let resp = network::send(app, state, label, |client| {
         client
             .get(MANIFEST_URL)
             .header("User-Agent", "ZeroLauncher-Updater")
@@ -248,8 +242,8 @@ pub async fn check_for_update(
             .unwrap_or("unknown");
         let body_snippet: String = body_text.chars().take(2000).collect();
         logger::error(
-            &app,
-            &state,
+            app,
+            state,
             LOG_SOURCE,
             &format!(
                 "Manifest fetch returned HTTP {status} (content-type: {content_type}, body {} bytes): {}",
@@ -268,22 +262,44 @@ pub async fn check_for_update(
     }
 
     logger::debug(
-        &app,
-        &state,
+        app,
+        state,
         LOG_SOURCE,
         &format!("Manifest body ({} bytes): {}", body_text.len(), body_text.chars().take(4000).collect::<String>()),
     );
 
-    let manifest: UpdateManifest = serde_json::from_str(&body_text).map_err(|e| {
+    serde_json::from_str(&body_text).map_err(|e| {
         let body_snippet: String = body_text.chars().take(2000).collect();
         let msg = format!(
             "Update manifest was not valid JSON: {e}. Raw body ({} bytes): {}",
             body_text.len(),
             if body_snippet.is_empty() { "<empty body>" } else { &body_snippet },
         );
-        logger::error(&app, &state, LOG_SOURCE, &msg);
+        logger::error(app, state, LOG_SOURCE, &msg);
         format!("Update manifest was not valid JSON: {e}")
-    })?;
+    })
+}
+
+/// Check the manifest for a newer version than the one currently running.
+/// Returns `Ok(None)` (not an error) if there's no manifest entry for this
+/// OS, or the manifest version isn't newer — the frontend just does nothing
+/// in that case. Network/parse failures ARE returned as `Err` so callers
+/// can choose to ignore them quietly on a background startup check.
+#[tauri::command]
+pub async fn check_for_update(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<UpdateAvailable>, String> {
+    let current_version = env!("CARGO_PKG_VERSION");
+    let os_key = current_os_key();
+    logger::info(
+        &app,
+        &state,
+        LOG_SOURCE,
+        &format!("Checking for updates (running {current_version}, os={os_key})"),
+    );
+
+    let manifest = fetch_manifest(&app, &state, "Update manifest fetch").await?;
 
     let entry = match os_key {
         "windows" => manifest.windows,
@@ -332,6 +348,55 @@ pub async fn check_for_update(
     }
 }
 
+/// Fetch all version changelogs from the update manifest, sorted newest first.
+#[tauri::command]
+pub async fn get_all_changelogs(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AllChangelogsResponse, String> {
+    let current_version = env!("CARGO_PKG_VERSION").trim_start_matches('v').to_string();
+    let os_key = current_os_key();
+    let manifest = fetch_manifest(&app, &state, "Changelog manifest fetch").await?;
+
+    let mut entries: Vec<ChangelogEntry> = manifest
+        .logs
+        .iter()
+        .map(|(v, notes)| ChangelogEntry {
+            version: v.trim().trim_start_matches('v').to_string(),
+            notes: notes.iter().filter(|n| !n.trim().is_empty()).cloned().collect(),
+        })
+        .filter(|e| !e.notes.is_empty())
+        .collect();
+
+    let os_entry = match os_key {
+        "windows" => manifest.windows,
+        _ => manifest.linux,
+    };
+    let latest_version = os_entry
+        .as_ref()
+        .map(|e| e.version.trim().trim_start_matches('v').to_string());
+
+    if let Some(entry) = os_entry {
+        let ver = entry.version.trim().trim_start_matches('v').to_string();
+        let notes: Vec<String> = entry
+            .changelog
+            .into_iter()
+            .filter(|n| !n.trim().is_empty())
+            .collect();
+        if !notes.is_empty() && !entries.iter().any(|e| cmp_versions(&e.version, &ver) == std::cmp::Ordering::Equal) {
+            entries.push(ChangelogEntry { version: ver, notes });
+        }
+    }
+
+    entries.sort_by(|a, b| cmp_versions(&b.version, &a.version));
+
+    Ok(AllChangelogsResponse {
+        current_version,
+        latest_version: latest_version.or_else(|| entries.first().map(|e| e.version.clone())),
+        entries,
+    })
+}
+
 /// Download the update file to `<data_dir>/updates/`, emitting
 /// `update-download-progress` events as it goes. Returns the path to the
 /// downloaded file so the frontend can pass it to [`install_update`].
@@ -343,18 +408,20 @@ pub async fn download_update(
     full: Option<bool>,
     delta_only: Option<bool>,
 ) -> Result<String, String> {
-    // Background updates: zsync or nothing, never a silent full download.
+    // Background updates: zsync on Linux AppImage, resumable download on Windows.
     if delta_only.unwrap_or(false) {
-        let old = std::env::var_os("APPIMAGE").map(PathBuf::from);
-        return match old {
-            Some(old) if cfg!(target_os = "linux") && !full.unwrap_or(false) => {
-                zsync_download(&app, &state, &url, &old).await.map_err(|e| {
-                    logger::info(&app, &state, LOG_SOURCE, &format!("Background delta update failed: {e}"));
-                    e
-                })
-            }
-            _ => Err("Background update not possible here".to_string()),
-        };
+        if !cfg!(target_os = "windows") {
+            let old = std::env::var_os("APPIMAGE").map(PathBuf::from);
+            return match old {
+                Some(old) if cfg!(target_os = "linux") && !full.unwrap_or(false) => {
+                    zsync_download(&app, &state, &url, &old).await.map_err(|e| {
+                        logger::info(&app, &state, LOG_SOURCE, &format!("Background delta update failed: {e}"));
+                        e
+                    })
+                }
+                _ => Err("Background update not possible here".to_string()),
+            };
+        }
     }
 
     // Delta updates only work for an AppImage, which gives us the old file.
@@ -838,11 +905,21 @@ pub fn apply_pending_update(app: &AppHandle) {
     let Some(s) = staged.as_mut() else { return };
     let Some(downloaded) = s.pending.take() else { return };
     let state = app.state::<AppState>();
-    let _ = std::fs::remove_file(state.data_dir.join("updates").join(MARKER));
     match replace_executable(&downloaded, &s.exe) {
-        Ok(()) => logger::info(app, &state, LOG_SOURCE, &format!("Update {} installed", s.version)),
-        Err(e) => logger::error(app, &state, LOG_SOURCE, &format!("Install failed: {e}")),
+        Ok(()) => {
+            let _ = std::fs::remove_file(state.data_dir.join("updates").join(MARKER));
+            logger::info(app, &state, LOG_SOURCE, &format!("Update {} installed", s.version));
+        }
+        Err(e) => {
+            s.pending = Some(downloaded);
+            logger::error(app, &state, LOG_SOURCE, &format!("Install failed: {e}"));
+        }
     }
+}
+
+#[tauri::command]
+pub fn apply_staged_update(app: AppHandle) {
+    apply_pending_update(&app);
 }
 
 pub fn apply_leftover_update(app: &AppHandle, data_dir: &Path) {

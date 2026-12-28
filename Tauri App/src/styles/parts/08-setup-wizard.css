@@ -599,6 +599,21 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 8px 12px;
+}
+
+.skin-panel-changelog-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: var(--radius-sm, 8px);
+  font-size: 13px;
+}
+.skin-panel-changelog-btn svg {
+  flex-shrink: 0;
+  opacity: 0.8;
 }
 
 /* Small caption revealed on hover, hinting the standee opens the wardrobe.

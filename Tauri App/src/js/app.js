@@ -554,9 +554,11 @@ const api = {
   getLauncherVersion: () => invoke('get_launcher_version'),
   getSystemInfo: () => invoke('get_system_info'),
   checkForUpdate: () => invoke('check_for_update'),
+  getAllChangelogs: () => invoke('get_all_changelogs'),
   downloadUpdate: (url, full, deltaOnly) => invoke('download_update', { url, full, deltaOnly }),
   installUpdate: (downloadedPath, version) => invoke('install_update', { downloadedPath, version }),
   stagedUpdate: () => invoke('staged_update'),
+  applyStagedUpdate: () => invoke('apply_staged_update'),
   restartIntoUpdate: () => invoke('restart_into_update'),
   openCurrentExeFolder: () => invoke('open_current_exe_folder'),
   getAvailableVersions: () => invoke('get_available_versions'),
@@ -1781,12 +1783,12 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
 
     function updateAccountIndicator(activeCard) {
       if (!activeCard || !list) return;
-      const listRect = list.getBoundingClientRect();
-      const cardRect = activeCard.getBoundingClientRect();
-      const top = cardRect.top - listRect.top + list.scrollTop;
-      const left = cardRect.left - listRect.left;
-      const width = cardRect.width;
-      const height = cardRect.height;
+      // Layout offsets ignore CSS transforms, so the window's zoom-in
+      // animation can't shrink the measurement (getBoundingClientRect did).
+      const top = activeCard.offsetTop;
+      const left = activeCard.offsetLeft;
+      const width = activeCard.offsetWidth;
+      const height = activeCard.offsetHeight;
       if (width > 0 && height > 0) {
         activeIndicator.style.transform = `translate(${left}px, ${top}px)`;
         activeIndicator.style.width = `${width}px`;
@@ -21167,6 +21169,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await delay(window.__REOPENED_FROM_TRAY ? 30 : (IS_WEBKIT_GTK ? 80 : 150));
   hideStartupSplashScreen();
 
+  initChangelogsModal();
+
   // Background update checks after splash is dismissed
   checkSelectedInstanceForUpdates().catch(e => console.error('Startup update check failed', e));
 
@@ -21239,6 +21243,158 @@ function initUpdateConsentPrompt() {
 // ═══════════════════════════════════════════════════════════════════════
 
 const UPDATE_IDLE_MS = 60000;
+
+function initChangelogsModal() {
+  const openBtn = document.getElementById('btn-open-changelogs');
+  const overlay = document.getElementById('changelogs-overlay');
+  const closeBtn = document.getElementById('btn-close-changelogs-overlay');
+  const bodyEl = document.getElementById('changelogs-modal-body');
+  const subtitleEl = document.getElementById('changelogs-modal-subtitle');
+  if (!openBtn || !overlay || !bodyEl) return;
+
+  let cachedData = null;
+  let loading = false;
+
+  const renderState = (message, withRetry = false) => {
+    bodyEl.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'changelogs-state';
+    const text = document.createElement('span');
+    text.textContent = message;
+    wrap.appendChild(text);
+    if (withRetry) {
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn-ghost btn-small';
+      retryBtn.textContent = 'Retry';
+      retryBtn.addEventListener('click', () => loadChangelogs(true));
+      wrap.appendChild(retryBtn);
+    }
+    bodyEl.appendChild(wrap);
+  };
+
+  const renderChangelogs = (data) => {
+    const current = (data && data.current_version) || '';
+    const latest = (data && data.latest_version) || '';
+    const entries = Array.isArray(data && data.entries) ? data.entries : [];
+
+    if (subtitleEl) {
+      subtitleEl.textContent = current
+        ? `Running v${current} — ${entries.length} release${entries.length === 1 ? '' : 's'} with changelogs`
+        : 'All Zero Launcher releases & changelogs';
+    }
+
+    if (!entries.length) {
+      renderState('No changelogs found in the manifest.');
+      return;
+    }
+
+    bodyEl.innerHTML = '';
+    entries.forEach((entry) => {
+      const isCurrent = current && entry.version === current;
+      const isLatest = latest && entry.version === latest;
+
+      const card = document.createElement('div');
+      card.className = 'changelog-version-card' + (isCurrent ? ' is-current' : '');
+
+      const head = document.createElement('div');
+      head.className = 'changelog-version-head';
+
+      const verTag = document.createElement('span');
+      verTag.className = 'changelog-version-tag';
+      verTag.textContent = `v${entry.version}`;
+      head.appendChild(verTag);
+
+      if (isLatest) {
+        const badge = document.createElement('span');
+        badge.className = 'changelog-badge changelog-badge-latest';
+        badge.textContent = 'Latest';
+        head.appendChild(badge);
+      }
+      if (isCurrent) {
+        const badge = document.createElement('span');
+        badge.className = 'changelog-badge changelog-badge-current';
+        badge.textContent = 'Current';
+        head.appendChild(badge);
+      }
+
+      card.appendChild(head);
+
+      const list = document.createElement('ul');
+      list.className = 'changelog-notes-list';
+      (entry.notes || []).forEach((note) => {
+        const li = document.createElement('li');
+        li.textContent = note;
+        list.appendChild(li);
+      });
+      card.appendChild(list);
+
+      bodyEl.appendChild(card);
+    });
+  };
+
+  const loadChangelogs = async (force = false) => {
+    if (cachedData && !force) {
+      renderChangelogs(cachedData);
+      return;
+    }
+    if (loading) return;
+    loading = true;
+    renderState('Loading changelogs…');
+    try {
+      const data = await api.getAllChangelogs();
+      cachedData = data;
+      renderChangelogs(data);
+    } catch (e) {
+      console.error('Failed to fetch changelogs:', e);
+      renderState(`Failed to load changelogs: ${e}`, true);
+    } finally {
+      loading = false;
+    }
+  };
+
+  let closeTimer = null;
+
+  const openModal = () => {
+    clearTimeout(closeTimer);
+    overlay.classList.remove('closing', 'hidden');
+    loadChangelogs(false);
+  };
+
+  const closeModal = () => {
+    if (overlay.classList.contains('hidden') || overlay.classList.contains('closing')) return;
+    overlay.classList.add('closing');
+    closeTimer = setTimeout(() => {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('closing');
+    }, 210);
+  };
+
+  openBtn.addEventListener('click', openModal);
+  if (closeBtn) closeBtn.addEventListener('click', closeModal);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !overlay.classList.contains('hidden')) {
+      closeModal();
+    }
+  });
+
+  // If an update was installed before rebooting, open the changelogs window
+  // automatically once the launcher boots into the new version.
+  (async () => {
+    try {
+      const updatedFrom = localStorage.getItem('zl_updated_from_version');
+      if (!updatedFrom) return;
+      const currentVer = await api.getLauncherVersion();
+      if (currentVer && updatedFrom !== currentVer) {
+        localStorage.removeItem('zl_updated_from_version');
+        openModal();
+      }
+    } catch (_) {}
+  })();
+}
 
 function initAutoUpdate() {
   if (!api.checkForUpdate) return;
@@ -21410,6 +21566,24 @@ function initAutoUpdate() {
       if (unlistenLog) unlistenLog();
     }
   };
+  const waitForIdleAndApplyUpdate = () => {
+    if (!api.applyStagedUpdate) return;
+    let idleTimer = null;
+    const events = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart'];
+    const cleanup = () => {
+      if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
+      events.forEach((evt) => window.removeEventListener(evt, resetTimer, true));
+    };
+    const resetTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        cleanup();
+        api.applyStagedUpdate().catch(() => {});
+      }, UPDATE_IDLE_MS);
+    };
+    events.forEach((evt) => window.addEventListener(evt, resetTimer, { passive: true, capture: true }));
+    resetTimer();
+  };
   const runBackgroundUpdate = async (update) => {
     try {
       if (await api.stagedUpdate()) return;
@@ -21421,6 +21595,11 @@ function initAutoUpdate() {
         return showUpdatePrompt(update);
       }
       await api.installUpdate(path, update.version);
+      try {
+        const cur = await api.getLauncherVersion();
+        if (cur) localStorage.setItem('zl_updated_from_version', cur);
+      } catch (_) {}
+      waitForIdleAndApplyUpdate();
       showToast(`Update v${update.version} is ready. It will be used the next time you open the launcher.`, 'success');
     } catch (e) {
       console.error('Background update failed:', e);
@@ -21455,6 +21634,10 @@ function initAutoUpdate() {
     readyCountdown.textContent = relaunch ? 'Reopening…' : 'Installing…';
     try {
       await api.installUpdate(downloadedUpdatePath, pendingUpdate.version);
+      try {
+        const cur = await api.getLauncherVersion();
+        if (cur) localStorage.setItem('zl_updated_from_version', cur);
+      } catch (_) {}
       if (relaunch) {
         await invoke('restart_into_update');
         return;
