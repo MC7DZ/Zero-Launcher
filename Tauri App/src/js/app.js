@@ -4353,7 +4353,7 @@ async function populateDressingRoomCapes(forceRefresh = false) {
 
     // Force clear cape on 3D player standee
     if (skinMiniPreviewInstance) {
-      skinMiniPreviewInstance.loadCape(null).catch(() => {});
+      skinMiniPreviewInstance.resetCape();
       if (skinMiniPreviewInstance.playerObject) {
         if (skinMiniPreviewInstance.playerObject.cape) skinMiniPreviewInstance.playerObject.cape.visible = false;
         if (skinMiniPreviewInstance.playerObject.elytra) skinMiniPreviewInstance.playerObject.elytra.visible = false;
@@ -5039,6 +5039,8 @@ async function updateSkinMiniPreview() {
       height: 2.5,
       repaintAfterLoaded: true,
     });
+    // A failed font load must not surface as an unhandled rejection.
+    skinMiniPreviewInstance.nameTag?.painted?.catch(() => {});
     if (skinMiniPreviewInstance.nameTag) {
       skinMiniPreviewInstance.nameTag.position.y = 19.5;
     }
@@ -5082,10 +5084,10 @@ async function updateSkinMiniPreview() {
           if (activeCape && activeCape.url) {
             skinMiniPreviewInstance.loadCape(activeCape.url).catch(() => {});
           } else {
-            skinMiniPreviewInstance.loadCape(null).catch(() => {});
+            skinMiniPreviewInstance.resetCape();
           }
         }).catch(() => {
-          skinMiniPreviewInstance.loadCape(null).catch(() => {});
+          skinMiniPreviewInstance.resetCape();
         });
       } else {
         await skinMiniPreviewInstance.loadCape(null);
