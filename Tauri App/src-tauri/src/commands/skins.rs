@@ -179,8 +179,39 @@ pub async fn cache_skin_texture(
     }
     let bytes = resp.bytes().await.map_err(|e| format!("Failed to read skin response: {e}"))?;
 
-    let dest = skins_dir.join(format!("{stem}.png"));
-    std::fs::write(&dest, &bytes).map_err(|e| format!("Failed to write skin file: {e}"))?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Downloaded skin is not a PNG image".to_string());
+    }
+
+    // Never overwrite a saved skin: reuse an identical file, otherwise add a
+    // new one, so changing skin outside the launcher keeps the old ones.
+    let existing = std::fs::read_dir(&skins_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"))
+                && std::fs::read(path).is_ok_and(|saved| saved[..] == bytes[..])
+        });
+    let (stem, dest) = match existing {
+        Some(path) => {
+            let found = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+            (found.unwrap_or(stem), path)
+        }
+        None => {
+            let mut free = stem.clone();
+            let mut counter = 1;
+            while skins_dir.join(format!("{free}.png")).exists() {
+                free = format!("{stem}_{counter}");
+                counter += 1;
+            }
+            let dest = skins_dir.join(format!("{free}.png"));
+            std::fs::write(&dest, &bytes).map_err(|e| format!("Failed to write skin file: {e}"))?;
+            (free, dest)
+        }
+    };
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -194,6 +225,81 @@ pub async fn cache_skin_texture(
         is_custom: true,
         modified: now,
     })
+}
+
+#[derive(serde::Serialize)]
+pub struct ElybySkin {
+    data_url: String,
+    /// "slim", or None to let the viewer detect it from the image.
+    model: Option<&'static str>,
+}
+
+/// Read a player's live skin from Ely.by. It is returned as a data URL, so the
+/// webview needs no network or file access and nothing is added to the skins folder.
+#[tauri::command]
+pub async fn fetch_elyby_skin(username: String) -> Result<ElybySkin, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("ZeroLauncher")
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = |kind: &str, file: String| -> Result<reqwest::Url, String> {
+        let mut url = reqwest::Url::parse("http://skinsystem.ely.by").map_err(|e| e.to_string())?;
+        url.path_segments_mut().map_err(|_| "Bad Ely.by URL".to_string())?.push(kind).push(&file);
+        Ok(url)
+    };
+
+    let resp = client
+        .get(url("skins", format!("{username}.png"))?)
+        .send()
+        .await
+        .map_err(|e| format!("Could not reach Ely.by: {e}"))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(format!("Ely.by has no skin for {username}"));
+    }
+    if !resp.status().is_success() {
+        return Err(format!("Ely.by returned HTTP {}", resp.status()));
+    }
+    let bytes = resp.bytes().await.map_err(|e| format!("Could not read the skin: {e}"))?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Ely.by did not return a PNG image".to_string());
+    }
+
+    // The arm model is optional: any failure here falls back to auto-detection.
+    let mut model = None;
+    if let Ok(resp) = client.get(url("textures", username.clone())?).send().await {
+        if let Ok(text) = resp.text().await {
+            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
+                // Trust "slim" only. Without it the viewer checks the image
+                // itself, which also catches slim skins that aren't marked.
+                if json["SKIN"]["metadata"]["model"] == "slim" {
+                    model = Some("slim");
+                }
+            }
+        }
+    }
+
+    Ok(ElybySkin {
+        data_url: format!("data:image/png;base64,{}", base64(&bytes)),
+        model,
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = u32::from_be_bytes([0, b[0], b[1], b[2]]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 // Backwards compatibility wrappers

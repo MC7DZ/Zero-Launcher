@@ -1,0 +1,200 @@
+// The large 3D "current look" shown beside the Dressing Room.
+// It mirrors whatever the main standee is wearing, so every way of changing
+// skin or cape is picked up without extra wiring.
+import { Render, IdleAnimation, WalkingAnimation, RunningAnimation, WaveAnimation } from 'skin3d';
+
+const ANIMATIONS = { Idle: IdleAnimation, Walk: WalkingAnimation, Run: RunningAnimation, Wave: WaveAnimation };
+const RETURN_DELAY_MS = 1000;
+const START = { theta: -0.35, phi: Math.PI / 2 - 0.12 };
+
+export function initDressingStage({ getStandee, getName }) {
+  const overlay = document.getElementById('dressing-room-overlay');
+  const stage = document.getElementById('dressing-stage');
+  if (!overlay || !stage || stage.dataset.bound) return;
+  stage.dataset.bound = '1';
+
+  const view = stage.querySelector('.dressing-stage-view');
+  let viewer = null;
+  let animation = 'Idle';
+  let signature = '';
+  let poll = null;
+  let resizer = null;
+  let drag = null;
+  let timer = null;
+  let raf = null;
+
+  const look = (theta, phi) => {
+    const r = viewer.camera.position.length();
+    viewer.camera.position.set(
+      r * Math.sin(phi) * Math.sin(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.cos(theta)
+    );
+    viewer.camera.lookAt(0, 0, 0);
+  };
+  // The camera follows a goal on a critically damped spring: it eases in and
+  // out, never overshoots, and can change direction mid-turn without a jerk.
+  const capes = overlay.querySelector('[data-dressing-section="capes"]');
+  const home = () => (capes?.classList.contains('active') ? Math.PI - 0.35 : START.theta);
+  const cur = { theta: START.theta, phi: START.phi };
+  const goal = { ...cur };
+  const speed = { theta: 0, phi: 0 };
+  let stiffness = 6;
+  let before = 0;
+
+  const step = (now) => {
+    raf = null;
+    if (!viewer) return;
+    const dt = Math.min(0.05, Math.max(0, (now - before) / 1000));
+    before = now;
+    const decay = Math.exp(-stiffness * dt);
+    let moving = false;
+    for (const key of ['theta', 'phi']) {
+      const gap = cur[key] - goal[key];
+      const pull = (speed[key] + stiffness * gap) * dt;
+      speed[key] = (speed[key] - stiffness * pull) * decay;
+      cur[key] = goal[key] + (gap + pull) * decay;
+      if (Math.abs(cur[key] - goal[key]) + Math.abs(speed[key]) > 0.001) moving = true;
+    }
+    look(cur.theta, cur.phi);
+    if (moving) raf = requestAnimationFrame(step);
+  };
+  const glide = (k) => {
+    stiffness = k;
+    if (raf !== null) return;
+    before = performance.now();
+    raf = requestAnimationFrame(step);
+  };
+  const stopReturn = () => clearTimeout(timer);
+  const returnHome = () => {
+    const turn = home() - cur.theta;
+    goal.theta = cur.theta + Math.atan2(Math.sin(turn), Math.cos(turn)); // short way
+    goal.phi = START.phi;
+    glide(5.5);
+  };
+
+  if (capes) {
+    let onCapes = capes.classList.contains('active');
+    new MutationObserver(() => {
+      if (capes.classList.contains('active') === onCapes) return;
+      onCapes = !onCapes;
+      if (!viewer || drag) return; // a drag returns to the new side on release
+      stopReturn();
+      returnHome();
+    }).observe(capes, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  const sync = () => {
+    const source = getStandee();
+    if (!viewer || !source?.playerObject?.skin.map) return;
+    const player = source.playerObject;
+    const model = player.skin.modelType === 'slim' ? 'slim' : 'default';
+    const hasCape = !!player.cape.map;
+    const equipment = hasCape ? player.backEquipment : null;
+    const name = getName() || 'Player';
+    // skin3d makes a new texture on every load, so its id shows a change.
+    // (Encoding the canvases to compare them made the animation stutter.)
+    const next = [
+      player.skin.map.uuid, model, equipment,
+      equipment ? player.cape.map.uuid : '', name,
+    ].join('|');
+    if (next === signature) return;
+    signature = next;
+
+    viewer.loadSkin(source.skinCanvas, { model });
+    if (equipment) viewer.loadCape(source.capeCanvas, { backEquipment: equipment });
+    else viewer.resetCape();
+
+    stage.querySelector('.dressing-stage-name').textContent = name;
+    stage.querySelector('[data-chip="model"]').textContent = model === 'slim' ? 'Slim arms' : 'Normal arms';
+    stage.querySelector('[data-chip="back"]').textContent =
+      equipment === 'elytra' ? 'Elytra' : equipment === 'cape' ? 'Cape' : 'No cape';
+    stage.classList.add('ready');
+  };
+
+  const animate = () => {
+    if (viewer) viewer.animation = new ANIMATIONS[animation]();
+    stage.querySelectorAll('[data-anim]').forEach((b) => b.classList.toggle('active', b.dataset.anim === animation));
+  };
+
+  const start = () => {
+    if (viewer) return;
+    // A fresh canvas each time: a disposed WebGL canvas can't be reused.
+    const canvas = document.createElement('canvas');
+    view.replaceChildren(canvas);
+    viewer = new Render({
+      canvas,
+      width: view.clientWidth || 500,
+      height: view.clientHeight || 700,
+      fov: 40,
+      zoom: 0.82,
+      enableControls: false,
+      enableRotation: false,
+      allowZoom: false,
+      // Linux WebKitGTK: draw fewer pixels. Keep FXAA on: without that pass
+      // the colours are converted twice and the skin looks whitish.
+      ...(document.documentElement.classList.contains('is-webkit-gtk') ? { maxPixelRatio: 1 } : {}),
+    });
+    viewer.controls.enabled = false;
+    Object.assign(cur, { theta: home(), phi: START.phi });
+    Object.assign(goal, cur);
+    speed.theta = speed.phi = 0;
+    look(cur.theta, cur.phi);
+    animate();
+    resizer = new ResizeObserver(() => {
+      if (viewer && view.clientWidth && view.clientHeight) viewer.setSize(view.clientWidth, view.clientHeight);
+    });
+    resizer.observe(view);
+    signature = '';
+    sync();
+    poll = setInterval(sync, 300);
+  };
+
+  const stop = () => {
+    if (!viewer) return;
+    clearInterval(poll);
+    stopReturn();
+    cancelAnimationFrame(raf);
+    raf = null;
+    resizer.disconnect();
+    viewer.dispose();
+    viewer.renderer.forceContextLoss();
+    viewer = null;
+    drag = null;
+    view.replaceChildren();
+    stage.classList.remove('ready');
+  };
+
+  view.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !viewer) return;
+    stopReturn();
+    Object.assign(goal, cur); // grab the player where it is now
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    view.setPointerCapture(e.pointerId);
+  });
+  view.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    goal.theta -= (e.clientX - drag.x) * 0.01;
+    goal.phi = Math.min(Math.PI - 0.35, Math.max(0.35, goal.phi - (e.clientY - drag.y) * 0.01));
+    glide(18);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  });
+  const release = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    timer = setTimeout(returnHome, RETURN_DELAY_MS);
+  };
+  view.addEventListener('pointerup', release);
+  view.addEventListener('pointercancel', release);
+
+  stage.querySelectorAll('[data-anim]').forEach((button) => {
+    button.addEventListener('click', () => {
+      animation = button.dataset.anim;
+      animate();
+    });
+  });
+
+  new MutationObserver(() => {
+    if (overlay.classList.contains('hidden')) stop();
+    else if (overlay.classList.contains('dr-open')) start();
+  }).observe(overlay, { attributes: true, attributeFilter: ['class'] });
+}

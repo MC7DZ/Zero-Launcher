@@ -1,4 +1,5 @@
 mod boot_appearance;
+mod ui_scale;
 mod commands;
 mod config;
 mod crashlog;
@@ -62,6 +63,7 @@ fn should_hide_to_tray(app_handle: &tauri::AppHandle) -> bool {
 }
 
 fn attach_main_window_handlers(app_handle: &tauri::AppHandle, window: &tauri::WebviewWindow) {
+    ui_scale::attach(window);
     // The window is declared in tauri.conf.json rather than
     // built here, and on Linux (GTK) that path doesn't always
     // pick up the bundle's app icon for the *window* itself —
@@ -636,6 +638,7 @@ pub fn run() {
             commands::skins::delete_skin,
             commands::skins::cache_skin_texture,
             commands::skins::cache_account_skin,
+            commands::skins::fetch_elyby_skin,
             commands::skins::list_cached_skins,
             commands::skins::upload_skin_to_mojang,
             commands::skins::reset_mojang_skin,

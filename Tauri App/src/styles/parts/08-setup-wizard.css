@@ -760,47 +760,15 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   transition: opacity 0.25s ease;
 }
 
-.dressing-room-content.is-locked {
-  opacity: 0.35;
-  pointer-events: none;
-  user-select: none;
-}
 
-.dressing-room-msa-lock {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  text-align: center;
-  padding: 32px;
-  z-index: 2;
-  background: rgba(8, 8, 14, 0.72);
-}
 
-.dressing-room-msa-lock-icon {
-  width: 34px;
-  height: 34px;
-  color: var(--accent);
-  margin-bottom: 6px;
-}
 
-.dressing-room-msa-lock-text {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-  color: var(--text);
-}
 
-.dressing-room-msa-lock-subtext {
-  margin: 0;
-  max-width: 320px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-muted);
-}
+
+
+
+
+
 
 .dressing-room-header {
   position: relative;
@@ -1057,60 +1025,19 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   max-width: 100%;
 }
 
-.dressing-room-cape-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  aspect-ratio: 3 / 4;
-  background: rgba(var(--overlay-rgb), 0.04);
-  border: 1px solid var(--panel-border);
-  border-radius: calc(var(--radius) - 4px);
-  padding: 8px;
-  cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
-}
 
-.dressing-room-cape-card:hover {
-  background: rgba(var(--overlay-rgb), 0.07);
-}
 
-.dressing-room-cape-card.equipped {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent) inset;
-}
 
-.dressing-room-cape-svg {
-  width: 100%;
-  max-height: 70%;
-  flex: 1;
-}
 
-.dressing-room-skin-svg {
-  max-height: 85%;
-}
 
-.dressing-room-cape-name {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-muted);
-  text-align: center;
-}
 
-.dressing-room-note {
-  margin-top: auto;
-  margin-left: 2px;
-  margin-right: 2px;
-  margin-bottom: 0;
-  padding: 12px 14px;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
-  background: var(--panel);
-  border: 1px solid rgba(var(--overlay-rgb), 0.08);
-  border-radius: var(--radius);
-}
+
+
+
+
+
+
+
 
 .dressing-room-note-link {
   display: inline;
@@ -1203,17 +1130,7 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   transform: translateY(0);
 }
 
-.dressing-room-soon {
-  order: -1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  background: rgba(245, 197, 24, 0.12);
-  border: 1px solid rgba(245, 197, 24, 0.4);
-  border-radius: var(--radius-sm);
-  flex-shrink: 0;
-}
+
 
 .dressing-room-soon-icon {
   width: 20px;
@@ -1222,17 +1139,7 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   color: #f5c518;
 }
 
-.dressing-room-soon-badge {
-  font-size: 12px;
-  font-weight: 800;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill, 999px);
-  background: rgba(245, 197, 24, 0.18);
-  border: 1px solid #f5c518;
-  color: #f5c518;
-  letter-spacing: 0.4px;
-  flex-shrink: 0;
-}
+
 
 .dressing-room-soon-text {
   margin: 0;
@@ -1240,3 +1147,266 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
   line-height: 1.5;
   color: #f5c518;
 }
+
+/* Drag-to-rotate on the 3D player */
+#skin-mini-preview-wrap {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+#skin-mini-preview-wrap.dragging {
+  cursor: grabbing;
+}
+
+.dressing-cape-toolbar { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; flex: 0 0 auto; }
+.dressing-elytra-btn {
+  flex: 0 0 auto;
+  padding: 6px 16px;
+  background: rgba(var(--overlay-rgb), 0.04);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.dressing-elytra-btn.active { border-color: var(--accent); color: var(--accent); }
+.dressing-room-card-canvas { pointer-events: auto; image-rendering: auto; }
+
+/* Split view: big 3D look on the left, Dressing Room on the right */
+.dressing-room-panel .dressing-room-modal {
+  position: relative;
+  flex: 0 0 auto;
+  width: clamp(380px, 44vw, 760px);
+  max-width: 92vw;
+}
+.dressing-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 44px 24px 20px;
+  color: #fff;
+  overflow: hidden;
+  background: radial-gradient(ellipse 60% 55% at 50% 48%, rgba(var(--accent-rgb, 183, 183, 183), 0.14), transparent 75%), var(--bg);
+  opacity: 0;
+  transform: translateX(-24px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+.dressing-room-panel.dr-open .dressing-stage { opacity: 1; transform: none; }
+.dressing-stage-header { display: flex; flex-direction: column; align-items: center; gap: 6px; visibility: hidden; }
+.dressing-stage.ready .dressing-stage-header { visibility: visible; }
+.dressing-stage-label { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.55; }
+.dressing-stage-name { font-family: Minecraft, monospace; font-size: 26px; }
+.dressing-stage-chips { display: flex; gap: 6px; }
+.dressing-stage-chips span {
+  padding: 3px 10px;
+  font-size: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.dressing-stage-view { flex: 1; width: 100%; min-height: 0; position: relative; cursor: grab; touch-action: none; }
+.dressing-stage-view:active { cursor: grabbing; }
+/* the platform under the player's feet */
+.dressing-stage-view::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 6%;
+  width: min(320px, 70%);
+  height: 46px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 1px solid rgba(var(--accent-rgb, 183, 183, 183), 0.5);
+  background: radial-gradient(ellipse, rgba(var(--accent-rgb, 183, 183, 183), 0.28), transparent 70%);
+}
+.dressing-stage-view canvas { position: absolute; inset: 0; }
+.dressing-stage-anims {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.dressing-stage-anims button {
+  padding: 6px 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.dressing-stage-anims button:hover { background: rgba(255, 255, 255, 0.08); }
+.dressing-stage-anims button.active { background: var(--accent); color: #0d0d14; font-weight: 700; }
+.dressing-stage-hint { font-size: 11px; opacity: 0.45; }
+
+/* Skin renaming */
+.dressing-room-card-rename-btn {
+  position: absolute;
+  top: 34px;
+  left: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0;
+  z-index: 2;
+}
+.dressing-room-skin-card:hover .dressing-room-card-rename-btn,
+.dressing-room-card-rename-btn:focus-visible { opacity: 1; }
+.dressing-room-rename-input {
+  width: 100%;
+  font-size: 11px;
+  text-align: center;
+  color: inherit;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+}
+
+/* ═══ Dressing Room ═══ */
+/* The title bar stays as an invisible strip, so the window can still be moved. */
+body:has(#dressing-room-overlay.dr-open) #custom-titlebar { background: transparent !important; border: none !important; box-shadow: none !important; }
+body:has(#dressing-room-overlay.dr-open) #custom-titlebar :is(.titlebar-title-text, .titlebar-controls) { visibility: hidden; }
+/* Don't paint what the solid room covers. */
+body:has(#dressing-room-overlay.dr-open) :is(#app, #bg-container) { visibility: hidden; }
+body:has(#dressing-room-overlay.dr-open) :is(#dressing-room-overlay, [id*="toast"], .toast) { visibility: visible; }
+
+/* Solid room; the launcher's animation is drawn on a canvas inside it. */
+#dressing-room-overlay.dressing-room-panel { background: linear-gradient(var(--bg), var(--bg)), #121214; }
+#dressing-room-overlay .dressing-room-fx {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+}
+#dressing-room-overlay .dressing-stage,
+#dressing-room-overlay .dressing-room-modal {
+  background: transparent !important; border: none !important;
+  box-shadow: none !important; backdrop-filter: none !important; color: #fff;
+}
+
+/* Header and tabs */
+#dressing-room-overlay .dressing-room-header {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 40px; margin: 0; padding: 44px 64px 14px;
+  background: none !important; border: none !important;
+  box-shadow: none !important; backdrop-filter: none !important;
+}
+.dressing-room-panel .dl-panel-heading-text { text-align: center; }
+.dressing-room-panel .dl-panel-heading { font-family: Minecraft, monospace; font-size: 26px; font-weight: 400; }
+#dressing-room-overlay .dressing-room-header .overlay-close {
+  position: absolute !important; top: calc(50% + 15px) !important; right: 24px !important;
+  transform: translateY(-50%); margin: 0 !important; border-radius: calc(8px * var(--rk, 1));
+}
+.dressing-room-panel .dressing-room-content { padding: 0 24px 20px; }
+#dressing-room-overlay .dressing-room-tabs {
+  position: relative; align-self: center; flex-shrink: 0; gap: 4px; padding: 4px;
+  display: flex !important; flex-wrap: nowrap !important;
+  width: max-content !important; min-width: 0 !important; max-width: none !important;
+  background: rgba(var(--overlay-rgb, 255, 255, 255), 0.06);
+  border: 1px solid rgba(var(--overlay-rgb, 255, 255, 255), 0.1);
+  border-radius: calc(12px * var(--rk, 1));
+}
+.dressing-room-panel .dressing-room-tabs::before {
+  content: ""; position: absolute; top: 4px; bottom: 4px; left: 4px; width: 120px;
+  background: var(--accent); border-radius: calc(9px * var(--rk, 1));
+  transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1);
+}
+.dressing-room-panel .dressing-room-tabs:has(.dressing-room-tab:last-child.active)::before { transform: translateX(124px); }
+#dressing-room-overlay .dressing-room-tab {
+  position: relative; flex: 0 0 120px !important; width: 120px !important; margin: 0 !important;
+  padding: 7px 18px; border: none; background: transparent; border-radius: calc(9px * var(--rk, 1));
+}
+#dressing-room-overlay .dressing-room-tab.active { color: #0d0d14; }
+
+/* Toolbar: centred, with the status text after Refresh Capes. */
+.dressing-room-panel .dressing-cape-toolbar { justify-content: center; flex-wrap: wrap; padding-bottom: 14px; }
+#dressing-room-capes-footer #btn-refresh-capes { order: 1; margin: 0; }
+#dressing-room-capes-footer #dressing-cape-status { order: 2; }
+#dressing-room-capes-footer #dressing-room-capes-cooldown { order: 3; }
+.dressing-room-panel .dressing-cape-status { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+
+/* Section switch */
+.dressing-room-panel .dressing-room-section.active { overflow-x: hidden; animation: drFromLeft 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+.dressing-room-panel #dressing-room-capes.active { animation-name: drFromRight; }
+@keyframes drFromLeft { from { opacity: 0; transform: translateX(-40px); } }
+@keyframes drFromRight { from { opacity: 0; transform: translateX(40px); } }
+html.no-ui-animations .dressing-room-panel .dressing-room-section,
+html.no-ui-animations .dressing-room-panel .dressing-room-tabs::before { animation: none; transition: none; }
+
+/* Cards */
+.dressing-room-panel .dressing-room-grid {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; padding: 3px 4px 8px;
+}
+.dressing-room-panel .dressing-room-skin-card,
+.dressing-room-panel .dressing-room-add-card {
+  height: 224px; min-height: 224px; border: 1px solid transparent; border-radius: var(--radius);
+  background: rgba(var(--overlay-rgb, 255, 255, 255), 0.04);
+}
+.dressing-room-panel .dressing-room-skin-card { padding: 10px 8px 12px; }
+.dressing-room-panel .dressing-room-skin-card:hover,
+.dressing-room-panel .dressing-room-add-card:hover {
+  background: rgba(var(--overlay-rgb, 255, 255, 255), 0.08);
+  border-color: rgba(var(--accent-rgb, 183, 183, 183), 0.4);
+}
+.dressing-room-panel .dressing-room-add-card { border: 1px dashed rgba(var(--overlay-rgb, 255, 255, 255), 0.18); }
+.dressing-room-panel .dressing-room-skin-card.equipped {
+  border-color: var(--accent); box-shadow: none;
+  background: radial-gradient(ellipse 75% 60% at 50% 48%, rgba(var(--accent-rgb, 183, 183, 183), 0.18), transparent 80%),
+    rgba(var(--overlay-rgb, 255, 255, 255), 0.04);
+}
+.dressing-room-panel .dressing-room-card-canvas-wrap { position: relative; }
+.dressing-room-panel .dressing-room-card-canvas-wrap::before {
+  content: ""; position: absolute; left: 50%; bottom: 0; width: 72%; height: 20px;
+  transform: translateX(-50%); border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(var(--accent-rgb, 183, 183, 183), 0.24), transparent 70%);
+}
+.dressing-room-panel .dressing-room-card-canvas { position: relative; width: 130px; height: 166px; }
+
+/* Stage text */
+.dressing-room-panel .dressing-stage-label { font-size: 12px; letter-spacing: normal; text-transform: none; }
+.dressing-room-panel .dressing-stage-chips { gap: 14px; }
+.dressing-room-panel .dressing-stage-chips span { padding: 0; background: none; border: none; font-size: 12px; opacity: 0.6; }
+
+/* Corners setting */
+.dressing-room-panel .dressing-stage-anims { border-radius: calc(12px * var(--rk, 1)); }
+.dressing-room-panel .dressing-stage-anims button { border-radius: calc(9px * var(--rk, 1)); }
+.dressing-room-panel .dressing-room-card-badge,
+.dressing-room-panel .dressing-room-rename-input { border-radius: calc(6px * var(--rk, 1)); }
+.dressing-room-panel .dressing-room-card-delete-btn,
+.dressing-room-panel .dressing-room-card-rename-btn { border-radius: calc(8px * var(--rk, 1)); }
+
+/* Title centred across the whole window, in the normal font. */
+#dressing-room-overlay .dressing-room-header {
+  position: absolute; top: 34px; left: 0; right: 0; z-index: 5; padding: 0 64px;
+}
+#dressing-room-overlay .dl-panel-heading { font-family: var(--font); font-size: 22px; font-weight: 700; }
+#dressing-room-overlay .dressing-room-header .overlay-close { top: 50% !important; }
+#dressing-room-overlay .dressing-stage { padding-top: 88px; }
+#dressing-room-overlay .dressing-room-modal { padding-top: 88px; }
+
+/* Own layer for each card, so the glide stays smooth. */
+#dressing-room-overlay :is(.dressing-room-skin-card, .dressing-room-add-card) { will-change: transform; }
+
+/* Still scrolls with the wheel, without a scrollbar. */
+#dressing-room-overlay .dressing-room-section { scrollbar-width: none; }
+#dressing-room-overlay .dressing-room-section::-webkit-scrollbar { display: none; }
+
+/* Title higher up, with a short accent line under it. */
+#dressing-room-overlay .dressing-room-header { top: 10px; min-height: 48px; padding-top: 0; padding-bottom: 0; }
+#dressing-room-overlay .dl-panel-heading { font-size: 24px; font-weight: 800; letter-spacing: 0.01em; line-height: 1.2; }
+#dressing-room-overlay .dl-panel-heading::after {
+  content: ""; display: block; width: 36px; height: 3px; margin: 8px auto 0;
+  background: var(--accent); border-radius: calc(3px * var(--rk, 1));
+}
+#dressing-room-overlay .dressing-stage,
+#dressing-room-overlay .dressing-room-modal { padding-top: 72px; }
+/* Leave the close button clear of the drag strip. */
+body:has(#dressing-room-overlay.dr-open) #custom-titlebar { right: 72px !important; width: auto !important; }

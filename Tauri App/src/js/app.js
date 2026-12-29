@@ -254,6 +254,10 @@ import {
   HitAnimation,
   NameTagObject
 } from 'skin3d';
+import { createSkinCard, setCardsEquipment, renderSkinSnapshot } from './skinCards3d.js';
+import { initDressingLayout } from './dressingLayout.js';
+import { initDressingStage } from './dressingStage.js';
+import { getSkinModel, setSkinModel, resolveSkinModel, dedupeSkins, applySkinNames, renameSkin, forgetSkin } from './skinStore.js';
 
 // Default test skin
 const SHOW_SKIN_URL = 'https://s.namemc.com/i/ab729cae898846de.png';
@@ -529,7 +533,7 @@ const api = {
   elybyOauthStart: () => invoke('elyby_oauth_start'),
   elybyOauthPoll: () => invoke('elyby_oauth_poll'),
   elybyOauthCancel: () => invoke('elyby_oauth_cancel'),
-  getElybySkinInfo: (username) => invoke('get_elyby_skin_info', { username }),
+  fetchElybySkin: (username) => invoke('fetch_elyby_skin', { username }),
   cacheAccountSkin: (username, renderUrl) => invoke('cache_account_skin', { username, renderUrl }),
   listCachedSkins: () => invoke('list_cached_skins'),
   listSkins: () => invoke('list_skins'),
@@ -1668,6 +1672,7 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
       lastActiveAccountId = currentActiveId;
       // Fetch official capes when the launcher opens or active account changes
       fetchCapesForActiveAccount(true).catch(() => {});
+      if (isDressingRoomOpen()) populateDressingRoomSkins();
     }
 
     const accountNameEl = document.getElementById('account-name');
@@ -1693,8 +1698,7 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
     const headerFallback = document.getElementById('account-header-fallback');
     if (headerImg && headerFallback) {
       if (active && !shouldUseUnknownProfilePic(active)) {
-        const headKey = encodeURIComponent(active.mc_uuid || active.username || 'MHF_Steve');
-        headerImg.src = `https://mc-heads.net/avatar/${headKey}/32`;
+        setAccountHead(headerImg, active, 32);
         headerImg.classList.remove('hidden');
         headerFallback.style.display = 'none';
         headerImg.onerror = () => {
@@ -1743,8 +1747,6 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
       const shownName = escapeHtml(useUnknownTag ? 'Unknown' : maskUsernameForDisplay(acc.username));
       const isMsa = acc.account_type === 'microsoft';
       const isElyby = acc.account_type === 'elyby';
-      const headKey = encodeURIComponent(acc.mc_uuid || acc.username || 'MHF_Steve');
-      const headUrl = `https://mc-heads.net/avatar/${headKey}/64`;
       const needsReauth = !!acc.needs_reauth;
 
       item.classList.toggle('account-item-reauth', needsReauth);
@@ -1754,7 +1756,7 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
         <div class="am-item-main">
           <div class="account-avatar">
             <span class="account-avatar-fallback${useUnknownPic ? ' account-avatar-fallback-mc' : ''}">${useUnknownPic ? '?' : initial}</span>
-            ${useUnknownPic ? '' : `<img src="${headUrl}" alt="" loading="lazy" onerror="this.remove()" onload="this.previousElementSibling.style.display='none'" />`}
+            ${useUnknownPic ? '' : `<img alt="" onerror="this.remove()" onload="this.previousElementSibling.style.display='none'" />`}
           </div>
           <div class="am-item-info">
             <div class="am-item-name">
@@ -1773,6 +1775,8 @@ async function refreshAccountUI(isBackgroundRefresh = false) {
           <button type="button" class="am-icon-btn btn-delete-account" data-id="${acc.id}" title="Remove profile" aria-label="Remove profile">${TRASH_ICON}</button>
         </div>
       `;
+      const headImg = item.querySelector('.account-avatar img');
+      if (headImg) setAccountHead(headImg, acc);
       list.appendChild(item);
     });
 
@@ -3699,8 +3703,7 @@ async function previewHeaderAvatarUnknownState(anonPic) {
   const accounts = await api.getAccounts().catch(() => []);
   const active = accounts.find(a => a.is_active);
   if (active && !anonPic) {
-    const headKey = encodeURIComponent(active.mc_uuid || active.username || 'MHF_Steve');
-    headerImg.src = `https://mc-heads.net/avatar/${headKey}/32`;
+    setAccountHead(headerImg, active, 32);
     headerImg.classList.remove('hidden');
     headerFallback.style.display = 'none';
     headerImg.onerror = () => {
@@ -3723,134 +3726,188 @@ function closeSkinViewerModal() {
   }
 }
 
-// ── Ultra-lightweight 2D Skin & Cape Preview Engine for Dressing Room ──
-// Completely bypasses Three.js WebGL contexts and continuous animation loops
-// on WebKitGTK / Linux, ensuring 0 GPU lag and instant rendering.
-const skinImageCache = new Map();
+// Changed by Refresh Skins, so a file replaced on disk is read again.
+let skinFileStamp = 0;
+const skinFileUrl = (path) =>
+  window.__TAURI__.core.convertFileSrc(path) + (skinFileStamp ? `?v=${skinFileStamp}` : '');
 
-function getLoadedSkinImage(url) {
-  if (skinImageCache.has(url)) {
-    return Promise.resolve(skinImageCache.get(url));
-  }
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      skinImageCache.set(url, img);
-      resolve(img);
-    };
-    img.onerror = (e) => reject(e);
-    img.src = url;
-  });
-}
-
-function drawSkin2DPreview(canvas, img) {
-  if (!canvas || !img) return;
-  const ctx = canvas.getContext('2d', { alpha: true });
-  if (!ctx) return;
-
-  const width = canvas.width || 100;
-  const height = canvas.height || 128;
-  canvas.width = width;
-  canvas.height = height;
-
-  ctx.clearRect(0, 0, width, height);
-  ctx.imageSmoothingEnabled = false;
-
-  const scale = 3.5;
-  const charW = 16 * scale; // 56px
-  const charH = 32 * scale; // 112px
-  const ox = Math.round((width - charW) / 2);
-  const oy = Math.round((height - charH) / 2);
-
-  const is64x64 = img.height >= 64;
-
-  // 1. Head Base: (8, 8, 8, 8)
-  ctx.drawImage(img, 8, 8, 8, 8, ox + 4 * scale, oy, 8 * scale, 8 * scale);
-
-  // 2. Torso Base: (20, 20, 8, 12)
-  ctx.drawImage(img, 20, 20, 8, 12, ox + 4 * scale, oy + 8 * scale, 8 * scale, 12 * scale);
-
-  // 3. Right Arm Base: (44, 20, 4, 12)
-  ctx.drawImage(img, 44, 20, 4, 12, ox, oy + 8 * scale, 4 * scale, 12 * scale);
-
-  // 4. Left Arm Base:
-  if (is64x64) {
-    ctx.drawImage(img, 36, 52, 4, 12, ox + 12 * scale, oy + 8 * scale, 4 * scale, 12 * scale);
-  } else {
-    ctx.save();
-    ctx.scale(-1, 1);
-    ctx.drawImage(img, 44, 20, 4, 12, -(ox + 16 * scale), oy + 8 * scale, 4 * scale, 12 * scale);
-    ctx.restore();
-  }
-
-  // 5. Right Leg Base: (4, 20, 4, 12)
-  ctx.drawImage(img, 4, 20, 4, 12, ox + 4 * scale, oy + 20 * scale, 4 * scale, 12 * scale);
-
-  // 6. Left Leg Base:
-  if (is64x64) {
-    ctx.drawImage(img, 20, 52, 4, 12, ox + 8 * scale, oy + 20 * scale, 4 * scale, 12 * scale);
-  } else {
-    ctx.save();
-    ctx.scale(-1, 1);
-    ctx.drawImage(img, 4, 20, 4, 12, -(ox + 12 * scale), oy + 20 * scale, 4 * scale, 12 * scale);
-    ctx.restore();
-  }
-
-  // 7. Head Overlay (Hat): (40, 8, 8, 8)
-  ctx.drawImage(img, 40, 8, 8, 8, ox + 4 * scale, oy, 8 * scale, 8 * scale);
-
-  // 8. Torso Overlay (Jacket): (20, 36, 8, 12)
-  if (is64x64) {
-    ctx.drawImage(img, 20, 36, 8, 12, ox + 4 * scale, oy + 8 * scale, 8 * scale, 12 * scale);
-  }
-
-  // 9. Right Arm Overlay (Sleeve): (44, 36, 4, 12)
-  if (is64x64) {
-    ctx.drawImage(img, 44, 36, 4, 12, ox, oy + 8 * scale, 4 * scale, 12 * scale);
-  }
-
-  // 10. Left Arm Overlay (Sleeve): (52, 52, 4, 12)
-  if (is64x64) {
-    ctx.drawImage(img, 52, 52, 4, 12, ox + 12 * scale, oy + 8 * scale, 4 * scale, 12 * scale);
-  }
-
-  // 11. Right Leg Overlay (Pants): (4, 36, 4, 12)
-  if (is64x64) {
-    ctx.drawImage(img, 4, 36, 4, 12, ox + 4 * scale, oy + 20 * scale, 4 * scale, 12 * scale);
-  }
-
-  // 12. Left Leg Overlay (Pants): (4, 52, 4, 12)
-  if (is64x64) {
-    ctx.drawImage(img, 4, 52, 4, 12, ox + 8 * scale, oy + 20 * scale, 4 * scale, 12 * scale);
+/// Re-reads the skins folder and checks the online skin.
+async function refreshSkins(button) {
+  if (skinRequestBusy) return;
+  button.disabled = true;
+  button.classList.add('spinning');
+  setSkinStatus('Refreshing…', true);
+  try {
+    skinFileStamp = Date.now();
+    const accounts = await api.getAccounts();
+    const active = accounts.find((a) => a.is_active);
+    await syncRemoteSkin(active);
+    await populateDressingRoomSkins({ refresh: false });
+    await tidySkins(active);
+    await populateDressingRoomSkins({ refresh: false });
+    await updateSkinMiniPreview();
+    setSkinStatus('Skins refreshed');
+  } catch (err) {
+    setSkinStatus('');
+    showToast(`Could not refresh skins: ${err}`, 'error');
+  } finally {
+    button.disabled = false;
+    button.classList.remove('spinning');
   }
 }
 
-function drawCape2DPreview(canvas, img) {
-  if (!canvas || !img) return;
-  const ctx = canvas.getContext('2d', { alpha: true });
-  if (!ctx) return;
+/// Removes duplicate pictures, keeping the equipped file where possible.
+async function tidySkins(active) {
+  const result = await dedupeSkins(api, skinFileUrl, currentSkinEquippedPath ? [currentSkinEquippedPath] : []);
+  const kept = result.survivorOf.get(currentSkinEquippedPath);
+  if (kept) {
+    currentSkinEquippedPath = kept.path;
+    currentSkinEquippedId = kept.id;
+    currentSkinEquippedName = kept.name;
+    saveSkinSettingsForAccount(active);
+  }
+  return result;
+}
 
-  const width = canvas.width || 100;
-  const height = canvas.height || 128;
-  canvas.width = width;
-  canvas.height = height;
+/// Saves the account's current online skin. Returns true if it was changed
+/// since last time (for example outside the launcher), and equips it here.
+async function syncRemoteSkin(active) {
+  if (!active || active.account_type !== 'microsoft' || !active.mc_uuid) return false;
+  try {
+    const cached = await api.cacheSkinTexture(active.username, `https://mineskin.eu/skin/${encodeURIComponent(active.username)}`);
+    const { survivorOf, keyOf } = await tidySkins(active);
+    const skin = survivorOf.get(cached.path) || cached;
+    const key = keyOf.get(skin.path);
+    if (!key) return false;
+    const storageKey = `zero_skin_remote_${active.id}`;
+    const previous = localStorage.getItem(storageKey);
+    localStorage.setItem(storageKey, key);
+    if (!previous || previous === key || currentSkinEquippedPath === skin.path) return false;
+    currentSkinEquippedPath = skin.path;
+    currentSkinEquippedId = skin.id;
+    currentSkinEquippedName = skin.name;
+    saveSkinSettingsForAccount(active);
+    return true;
+  } catch (err) {
+    console.warn('Could not sync the online skin:', err);
+    return false;
+  }
+}
 
-  ctx.clearRect(0, 0, width, height);
-  ctx.imageSmoothingEnabled = false;
+// Skin changes show a small status line, like capes do.
+let skinRequestBusy = false;
+function setSkinStatus(text, busy = false) {
+  skinRequestBusy = busy;
+  const el = document.getElementById('dressing-skin-status');
+  if (el) el.textContent = text;
+}
 
-  // Cape back texture: (1, 1, 10, 16)
-  const scale = 5.5;
-  const capeW = Math.round(10 * scale); // 55px
-  const capeH = Math.round(16 * scale); // 88px
-  const ox = Math.round((width - capeW) / 2);
-  const oy = Math.round((height - capeH) / 2);
+/// Makes the Slim arms button match the equipped skin.
+async function syncSlimToggle() {
+  const btn = document.getElementById('btn-dressing-slim');
+  if (!btn) return;
+  const card = document.querySelector('#dressing-room-skins-grid .dressing-room-skin-card.equipped');
+  btn.disabled = !card;
+  const model = card
+    ? await resolveSkinModel(card.dataset.skinId, skinFileUrl(card.dataset.skinPath)).catch(() => 'classic')
+    : 'classic';
+  btn.classList.toggle('active', model === 'slim');
+  btn.setAttribute('aria-pressed', String(model === 'slim'));
+}
 
-  // Draw crisp back of cape
-  ctx.drawImage(img, 1, 1, 10, 16, ox, oy, capeW, capeH);
+async function toggleSlimArms() {
+  const card = document.querySelector('#dressing-room-skins-grid .dressing-room-skin-card.equipped');
+  if (!card || skinRequestBusy) return;
+  const { skinId, skinPath } = card.dataset;
+  setSkinStatus('Changing arms…', true);
+  try {
+    const url = skinFileUrl(skinPath);
+    const model = (await resolveSkinModel(skinId, url)) === 'slim' ? 'classic' : 'slim';
+    const accounts = await api.getAccounts();
+    const active = accounts.find(a => a.is_active);
+    if (active && active.account_type === 'microsoft' && active.mc_uuid) {
+      await api.uploadSkinToMojang(skinPath, model, active.id);
+    }
+    setSkinModel(skinId, model);
+    await skinMiniPreviewInstance?.loadSkin(url, { model });
+    setSkinStatus('');
+    renderSkinSnapshot(card.querySelector('.dressing-room-card-canvas'), { skinUrl: url, model }).catch(() => {});
+  } catch (err) {
+    setSkinStatus('');
+    showToast(`Could not change the arms: ${err}`, 'error');
+  }
+  syncSlimToggle();
 }
 
 /// Dressing Room — Wardrobe for browsing, adding, and equipping skins and capes.
+// ── Account heads ──────────────────────────────────────────────────
+// mc-heads only knows Mojang profiles, so Ely.by heads are cut from the
+// account's own Ely.by skin.
+const elybyHeadCache = new Map(); // username -> Promise<data URL>
+const elybySkinCache = new Map(); // username -> Promise<{ data_url, model }>
+let skinPreviewRun = 0; // only the newest preview update may draw
+
+// Cached so switching accounts is instant. `fresh` asks Ely.by again.
+function loadElybySkin(username, { fresh = false } = {}) {
+  if (fresh || !elybySkinCache.has(username)) {
+    elybyHeadCache.delete(username);
+    const request = api.fetchElybySkin(username);
+    request.catch(() => {
+      if (elybySkinCache.get(username) === request) elybySkinCache.delete(username);
+    });
+    elybySkinCache.set(username, request);
+  }
+  return elybySkinCache.get(username);
+}
+
+function elybyHeadUrl(username) {
+  if (!elybyHeadCache.has(username)) {
+    const head = loadElybySkin(username).then((skin) => new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 64;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        const unit = image.width / 64;
+        for (const x of [8, 40]) { // face, then hat layer
+          ctx.drawImage(image, x * unit, 8 * unit, 8 * unit, 8 * unit, 0, 0, 64, 64);
+        }
+        resolve(canvas.toDataURL());
+      };
+      image.onerror = () => reject(new Error('Unreadable skin'));
+      image.src = skin.data_url;
+    }));
+    head.catch(() => elybyHeadCache.delete(username));
+    elybyHeadCache.set(username, head);
+  }
+  return elybyHeadCache.get(username);
+}
+
+function setAccountHead(img, account, size = 64) {
+  img.dataset.headFor = account.id;
+  if (account.account_type !== 'elyby') {
+    img.src = `https://mc-heads.net/avatar/${encodeURIComponent(account.mc_uuid || account.username || 'MHF_Steve')}/${size}`;
+    return;
+  }
+  img.removeAttribute('src');
+  elybyHeadUrl(account.username)
+    .then((url) => { if (img.dataset.headFor === account.id) img.src = url; })
+    .catch(() => { if (img.dataset.headFor === account.id) img.dispatchEvent(new Event('error')); });
+}
+
+// Coming back from ely.by: pick up a changed skin everywhere.
+window.addEventListener('focus', async () => {
+  const accounts = await api.getAccounts().catch(() => []);
+  const active = accounts.find((a) => a.is_active);
+  if (active?.account_type !== 'elyby') return;
+  await loadElybySkin(active.username, { fresh: true }).catch(() => {});
+  const header = document.getElementById('account-header-avatar-img');
+  if (header && !shouldUseUnknownProfilePic(active)) setAccountHead(header, active, 32);
+  updateSkinMiniPreview();
+  if (isDressingRoomOpen()) populateDressingRoomSkins();
+});
+
 function isDressingRoomOpen() {
   const panel = document.getElementById('dressing-room-overlay');
   return panel && panel.classList.contains('dr-open');
@@ -3936,7 +3993,8 @@ function syncSkinToMojangDebounced(skinPath, skinName, account, delayMs = 600) {
       .catch(() => {}) // don't let a prior failure block the next sync
       .then(async () => {
         try {
-          await api.uploadSkinToMojang(skinPath, 'classic', account.id);
+          const stem = skinPath.split(/[\\/]/).pop().replace(/\.png$/i, '');
+          await api.uploadSkinToMojang(skinPath, await resolveSkinModel(stem, skinFileUrl(skinPath)), account.id);
           showToast(`Skin "${skinName}" synced to Mojang servers!`, 'success');
         } catch (err) {
           console.warn('Mojang skin sync failed:', err);
@@ -3959,43 +4017,80 @@ function setDressingRoomBusy(busy, message = 'Updating Mojang servers…') {
   }
 }
 
-async function populateDressingRoomSkins() {
+/// Shows the account's current ely.by skin as a still 3D card.
+async function showElybySkin(grid, active, run) {
+  try {
+    const skin = await loadElybySkin(active.username, { fresh: true });
+    if (run !== skinGridRun) return;
+
+    const card = document.createElement('div');
+    card.className = 'dressing-room-skin-card equipped';
+    card.innerHTML = `
+      <span class="dressing-room-card-badge">EQUIPPED</span>
+      <div class="dressing-room-card-canvas-wrap"><canvas class="dressing-room-card-canvas"></canvas></div>
+      <span class="dressing-room-skin-name"></span>`;
+    card.querySelector('.dressing-room-skin-name').textContent = active.username;
+    grid.prepend(card);
+    await renderSkinSnapshot(card.querySelector('canvas'), {
+      skinUrl: skin.data_url,
+      model: skin.model,
+    });
+    await updateSkinMiniPreview();
+  } catch (err) {
+    console.warn('Could not show the ely.by skin:', err);
+    setSkinStatus(`Could not load your Ely.by skin: ${err}`);
+  }
+}
+
+// Only the newest call may draw the grid.
+let skinGridRun = 0;
+
+/// Checks the online skin and removes duplicates after the saved skins are on
+/// screen, and redraws only if that changed something.
+async function refreshSkinsInBackground(active, shownPaths, run) {
+  const changed = await syncRemoteSkin(active);
+  if (changed) updateSkinMiniPreview();
+  const result = await tidySkins(active).catch(() => null);
+  if (run !== skinGridRun || !result) return;
+  const paths = result.skins.map((s) => s.path).sort().join('|');
+  if (changed || paths !== shownPaths) await populateDressingRoomSkins({ refresh: false });
+}
+
+async function populateDressingRoomSkins({ refresh = true } = {}) {
   const grid = document.getElementById('dressing-room-skins-grid');
   if (!grid) return;
 
-  grid.innerHTML = '';
-
+  const run = ++skinGridRun;
   const accounts = await api.getAccounts().catch(() => []);
+  if (run !== skinGridRun) return;
   const active = accounts.find(a => a.is_active);
   loadSkinSettingsForAccount(active);
+
+  const toolbar = document.getElementById('dressing-skin-toolbar');
+  if (toolbar) {
+    const canChange = active && active.account_type === 'microsoft' && active.mc_uuid;
+    toolbar.style.display = canChange || active?.account_type === 'elyby' ? 'flex' : 'none';
+  }
+  // Slim arms comes from ely.by itself, so there is nothing to toggle here.
+  const slimBtn = document.getElementById('btn-dressing-slim');
+  if (slimBtn) slimBtn.style.display = active?.account_type === 'elyby' ? 'none' : '';
 
   const addSkinBtn = document.getElementById('btn-dressing-add-skin');
   const isOffline = !active || active.account_type === 'offline' || !active.mc_uuid;
   const isElyby = active && active.account_type === 'elyby';
-
-  if (isOffline) {
-    if (addSkinBtn) addSkinBtn.style.display = 'none';
-    const note = document.createElement('div');
-    note.className = 'dressing-room-empty-center';
-    note.style.gridColumn = '1 / -1';
-    note.innerHTML = `
-      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:10px; opacity:0.6;"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-      <span>You're using an offline account — you can't change your skin. Sign in with a Microsoft account, or use Ely.by's skin system with another account, to set a custom skin.</span>
-    `;
-    grid.appendChild(note);
-    return;
-  }
 
   if (isElyby) {
     if (addSkinBtn) addSkinBtn.style.display = 'none';
     const note = document.createElement('div');
     note.className = 'dressing-room-empty-center';
     note.style.gridColumn = '1 / -1';
+    grid.innerHTML = '';
     note.innerHTML = `
       <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:10px; opacity:0.6;"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-      <span>You can't change your skin from here. Please change it from <button type="button" class="dressing-room-note-link" id="dressing-room-elyby-skin-link">ely.by/skins</button>.</span>
+      <span>To change your skin, go to <button type="button" class="dressing-room-note-link" id="dressing-room-elyby-skin-link">ely.by/skins</button>. It updates here when you come back.</span>
     `;
     grid.appendChild(note);
+    showElybySkin(grid, active, run);
     document.getElementById('dressing-room-elyby-skin-link')?.addEventListener('click', () => {
       invoke('open_url_in_browser', { url: 'https://ely.by/skins' }).catch((e) => {
         console.error('Failed to open browser for Ely.by skins page:', e);
@@ -4004,18 +4099,29 @@ async function populateDressingRoomSkins() {
     return;
   }
 
-  if (addSkinBtn) addSkinBtn.style.display = '';
-
-  // Auto-cache active account's skin to Zero Launcher/skins/ if available
-  if (active && active.username) {
-    const isOffline = active.account_type === 'offline' || !active.mc_uuid;
-    const remoteUrl = !isOffline ? `https://mineskin.eu/skin/${encodeURIComponent(active.username)}` : null;
-    if (remoteUrl) {
-      api.cacheSkinTexture(active.username, remoteUrl).catch(() => {});
-    }
+  if (isOffline) {
+    if (addSkinBtn) addSkinBtn.style.display = 'none';
+    const note = document.createElement('div');
+    note.className = 'dressing-room-empty-center';
+    note.style.gridColumn = '1 / -1';
+    grid.innerHTML = '';
+    note.innerHTML = `
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:10px; opacity:0.6;"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+      <span>You're using an offline account — you can't change your skin. Sign in with a Microsoft account, or use Ely.by's skin system with another account, to set a custom skin.</span>
+    `;
+    grid.appendChild(note);
+    return;
   }
 
+  if (addSkinBtn) addSkinBtn.style.display = '';
+
+  // Draw the saved skins straight away; nothing here waits for the network.
   let skins = await api.listSkins().catch(() => []);
+  if (run !== skinGridRun) return;
+  const shownPaths = skins.map((s) => s.path).sort().join('|');
+  skins.sort((a, b) => b.modified - a.modified);
+  skins = applySkinNames(skins);
+  grid.innerHTML = '';
 
   if (!skins || skins.length === 0) {
     const emptyNotice = document.createElement('div');
@@ -4024,6 +4130,7 @@ async function populateDressingRoomSkins() {
     emptyNotice.style.padding = '24px 0';
     emptyNotice.textContent = 'No skins stored in skins folder yet. Click "Add a Skin" to import your Minecraft skin (.png)!';
     grid.appendChild(emptyNotice);
+    if (refresh) refreshSkinsInBackground(active, shownPaths, run);
     return;
   }
 
@@ -4056,6 +4163,7 @@ async function populateDressingRoomSkins() {
       e.stopPropagation();
       try {
         await api.deleteSkin(skin.path);
+        forgetSkin(skin.id);
         showToast(`Deleted skin "${skin.name}"`, 'success');
         if (currentSkinEquippedPath === skin.path) {
           currentSkinEquippedPath = null;
@@ -4092,30 +4200,70 @@ async function populateDressingRoomSkins() {
     nameLabel.title = skin.name || skin.id;
     card.appendChild(nameLabel);
 
-    // Render 2D pixel-perfect skin model
-    const skinAssetUrl = window.__TAURI__.core.convertFileSrc(skin.path);
-    getLoadedSkinImage(skinAssetUrl)
-      .then((img) => drawSkin2DPreview(canvas, img))
-      .catch((err) => console.warn('Failed to load skin image:', err));
+    // Rename button: edit the name in place
+    const renameBtn = document.createElement('button');
+    renameBtn.type = 'button';
+    renameBtn.className = 'dressing-room-card-rename-btn';
+    renameBtn.title = 'Rename Skin';
+    renameBtn.textContent = '✎';
+    renameBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (card.querySelector('.dressing-room-rename-input')) return;
+      const input = document.createElement('input');
+      input.className = 'dressing-room-rename-input';
+      input.maxLength = 32;
+      input.value = skin.name;
+      let done = false;
+      const finish = (save, keepOpen) => {
+        if (done) return;
+        const name = input.value.trim();
+        if (save && name && name !== skin.name) {
+          if (!renameSkin(skins, skin.id, name)) {
+            setSkinStatus('That name is already used');
+            if (keepOpen) return;
+          } else {
+            skin.name = name;
+            nameLabel.textContent = name;
+            nameLabel.title = name;
+            setSkinStatus('Renamed');
+          }
+        }
+        done = true;
+        input.replaceWith(nameLabel);
+      };
+      input.addEventListener('click', (ev) => ev.stopPropagation());
+      input.addEventListener('keydown', (ev) => {
+        ev.stopPropagation();
+        if (ev.key === 'Enter') finish(true, true);
+        if (ev.key === 'Escape') finish(false);
+      });
+      input.addEventListener('blur', () => finish(true, false));
+      nameLabel.replaceWith(input);
+      input.select();
+    });
+    card.appendChild(renameBtn);
+
+    renderSkinSnapshot(canvas, { skinUrl: skinFileUrl(skin.path), model: getSkinModel(skin.id) })
+      .catch((err) => console.warn('Failed to draw skin preview:', err));
 
     // Click handler -> equip skin (only equips after server confirms)
     card.addEventListener('click', async () => {
-      if (card.classList.contains('equipped')) return;
+      if (card.classList.contains('equipped') || skinRequestBusy) return;
 
       const isMsa = active && active.account_type === 'microsoft' && active.mc_uuid;
 
       if (isMsa) {
-        setDressingRoomBusy(true, `Uploading skin "${skin.name}" to Mojang servers…`);
+        setSkinStatus(`Equipping ${skin.name}…`, true);
         try {
-          await api.uploadSkinToMojang(skin.path, 'classic', active.id);
+          await api.uploadSkinToMojang(skin.path, await resolveSkinModel(skin.id, skinFileUrl(skin.path)), active.id);
           showToast(`Skin "${skin.name}" accepted by Mojang and equipped!`, 'success');
         } catch (err) {
           console.warn('Mojang skin upload rejected:', err);
           showToast(`Mojang rejected skin upload: ${err}`, 'error');
-          setDressingRoomBusy(false);
+          setSkinStatus('');
           return; // Do NOT equip locally if rejected by server
         }
-        setDressingRoomBusy(false);
+        setSkinStatus('');
       }
 
       // Apply locally once confirmed
@@ -4134,13 +4282,14 @@ async function populateDressingRoomSkins() {
       // Update equipped class across cards
       grid.querySelectorAll('.dressing-room-skin-card').forEach(c => c.classList.remove('equipped'));
       card.classList.add('equipped');
+      syncSlimToggle();
 
       // Update main menu 3D player standee
-      const assetUrl = window.__TAURI__.core.convertFileSrc(skin.path);
+      const assetUrl = skinFileUrl(skin.path);
       if (skinMiniPreviewInstance) {
         try {
           currentMiniPreviewSkinUrl = assetUrl;
-          await skinMiniPreviewInstance.loadSkin(assetUrl, { model: 'auto-detect' });
+          await skinMiniPreviewInstance.loadSkin(assetUrl, { model: getSkinModel(skin.id) || 'auto-detect' });
         } catch (err) {
           console.warn('Could not sync mini preview skin:', err);
         }
@@ -4153,6 +4302,8 @@ async function populateDressingRoomSkins() {
 
     grid.appendChild(card);
   }
+  syncSlimToggle();
+  if (refresh) refreshSkinsInBackground(active, shownPaths, run);
 }
 
 // Capes cache & fetch state: fetched only when launcher opens or when switching accounts
@@ -4223,6 +4374,27 @@ function updateCapesRefreshCooldownUI() {
   }
 }
 
+// The previews always show something, even if the standee setting is "None".
+function getPreviewEquipment() {
+  return currentSkinEquipType === 'elytra' ? 'elytra' : 'cape';
+}
+
+function syncDressingEquipToggle() {
+  const btn = document.getElementById('btn-dressing-elytra');
+  if (!btn) return;
+  const on = getPreviewEquipment() === 'elytra';
+  btn.classList.toggle('active', on);
+  btn.setAttribute('aria-pressed', String(on));
+}
+
+// Cape changes show a small status line instead of covering the whole panel.
+let capeRequestBusy = false;
+function setCapeStatus(text, busy = false) {
+  capeRequestBusy = busy;
+  const el = document.getElementById('dressing-cape-status');
+  if (el) el.textContent = text;
+}
+
 async function populateDressingRoomCapes(forceRefresh = false) {
   const grid = document.getElementById('dressing-room-capes-grid');
   const footer = document.getElementById('dressing-room-capes-footer');
@@ -4235,6 +4407,8 @@ async function populateDressingRoomCapes(forceRefresh = false) {
   const active = accounts.find(a => a.is_active);
   const isOffline = !active || active.account_type === 'offline' || !active.mc_uuid;
   const isElyby = active && active.account_type === 'elyby';
+
+  syncDressingEquipToggle();
 
   if (footer) {
     footer.style.display = (isOffline || isElyby) ? 'none' : 'flex';
@@ -4301,6 +4475,17 @@ async function populateDressingRoomCapes(forceRefresh = false) {
   const capes = currentAccountCapesCache.capes || [];
   const activeCape = capes.find(c => c.state === 'ACTIVE');
 
+  // Put the equipped cape on the 3D player too. Without this, capes that only
+  // arrived after a Retry or Refresh showed as cards but not on the player.
+  if (skinMiniPreviewInstance && !currentSkinAnonSkin) {
+    if (activeCape && activeCape.url) {
+      skinMiniPreviewInstance.loadCape(activeCape.url, { backEquipment: currentSkinEquipType })
+        .catch((err) => console.warn('Could not show the equipped cape:', err));
+    } else {
+      skinMiniPreviewInstance.resetCape();
+    }
+  }
+
   // 1. "None / Unequip" Card
   const noneCard = document.createElement('div');
   noneCard.className = 'dressing-room-skin-card';
@@ -4334,7 +4519,8 @@ async function populateDressingRoomCapes(forceRefresh = false) {
   noneCard.addEventListener('click', async () => {
     if (noneCard.classList.contains('equipped')) return;
 
-    setDressingRoomBusy(true, 'Removing cape on Mojang servers…');
+    if (capeRequestBusy) return;
+    setCapeStatus('Removing cape…', true);
     try {
       await api.equipMojangCape(null, active.id);
       showToast('Cape unequipped on Mojang servers!', 'success');
@@ -4345,10 +4531,10 @@ async function populateDressingRoomCapes(forceRefresh = false) {
     } catch (err) {
       console.warn('Failed to unequip cape:', err);
       showToast(`Failed to unequip cape on Mojang: ${err}`, 'error');
-      setDressingRoomBusy(false);
+      setCapeStatus('');
       return; // Do NOT update equipped UI if rejected by server
     }
-    setDressingRoomBusy(false);
+    setCapeStatus('');
 
     grid.querySelectorAll('.dressing-room-skin-card').forEach(c => c.classList.remove('equipped'));
     noneCard.classList.add('equipped');
@@ -4403,16 +4589,21 @@ async function populateDressingRoomCapes(forceRefresh = false) {
     nameLabel.title = cape.alias || 'Minecraft Cape';
     card.appendChild(nameLabel);
 
-    // Render 2D pixel-perfect cape texture
-    getLoadedSkinImage(cape.url)
-      .then((img) => drawCape2DPreview(canvas, img))
-      .catch((err) => console.warn('Failed to load cape image:', err));
+    // Render the cape / elytra on a draggable 3D player
+    createSkinCard(canvas, {
+      skinUrl: currentMiniPreviewSkinUrl || defaultOfflineSkin,
+      fallbackSkinUrl: defaultOfflineSkin,
+      capeUrl: cape.url,
+      equipment: getPreviewEquipment(),
+      model: getSkinModel(currentSkinEquippedId),
+    }).catch((err) => console.warn('Failed to load cape preview:', err));
 
     // Click handler -> Equip Cape on Mojang servers (only updates after server confirms)
     card.addEventListener('click', async () => {
       if (card.classList.contains('equipped')) return;
 
-      setDressingRoomBusy(true, `Equipping "${cape.alias || 'Cape'}" on Mojang servers…`);
+      if (capeRequestBusy) return;
+      setCapeStatus(`Equipping ${cape.alias || 'cape'}…`, true);
       try {
         await api.equipMojangCape(cape.id, active.id);
         showToast(`Equipped "${cape.alias || 'Cape'}" on Mojang servers!`, 'success');
@@ -4425,18 +4616,17 @@ async function populateDressingRoomCapes(forceRefresh = false) {
       } catch (err) {
         console.warn('Failed to equip cape on Mojang:', err);
         showToast(`Failed to equip cape on Mojang: ${err}`, 'error');
-        setDressingRoomBusy(false);
+        setCapeStatus('');
         return; // Do NOT update equipped UI if rejected by server
       }
-      setDressingRoomBusy(false);
+      setCapeStatus('');
 
       grid.querySelectorAll('.dressing-room-skin-card').forEach(c => c.classList.remove('equipped'));
       card.classList.add('equipped');
 
       if (skinMiniPreviewInstance) {
-        skinMiniPreviewInstance.loadCape(cape.url).catch(() => {});
+        skinMiniPreviewInstance.loadCape(cape.url, { backEquipment: currentSkinEquipType }).catch(() => {});
         if (skinMiniPreviewInstance.playerObject) {
-          if (skinMiniPreviewInstance.playerObject.cape) skinMiniPreviewInstance.playerObject.cape.visible = true;
         }
       }
     });
@@ -4448,6 +4638,11 @@ async function populateDressingRoomCapes(forceRefresh = false) {
 function initDressingRoomUI() {
   const overlay = document.getElementById('dressing-room-overlay');
   if (!overlay) return;
+  initDressingLayout();
+  initDressingStage({
+    getStandee: () => skinMiniPreviewInstance,
+    getName: () => skinMiniPreviewInstance?.nameTagName,
+  });
 
   // Close handlers
   document.getElementById('btn-close-dressing-room')?.addEventListener('click', closeDressingRoomModal);
@@ -4473,6 +4668,30 @@ function initDressingRoomUI() {
     });
   }
 
+  // Elytra on/off button: updates the cards, the standee and the saved setting
+  document.querySelectorAll('#btn-dressing-elytra').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      currentSkinEquipType = getPreviewEquipment() === 'elytra' ? 'cape' : 'elytra';
+      syncDressingEquipToggle();
+      setCardsEquipment(currentSkinEquipType);
+
+      const accounts = await api.getAccounts().catch(() => []);
+      saveSkinSettingsForAccount(accounts.find(a => a.is_active));
+      const activeCape = (currentAccountCapesCache.capes || []).find(c => c.state === 'ACTIVE');
+      if (activeCape && skinMiniPreviewInstance) {
+        skinMiniPreviewInstance.playerObject.backEquipment = currentSkinEquipType;
+      }
+      const s = await api.getSettings().catch(() => null);
+      if (s) {
+        s.skin_equip_type = currentSkinEquipType;
+        await api.saveSettings(s).catch(() => {});
+      }
+    });
+  });
+
+  document.getElementById('btn-dressing-slim')?.addEventListener('click', toggleSlimArms);
+  document.getElementById('btn-refresh-skins')?.addEventListener('click', (e) => refreshSkins(e.currentTarget));
+
   // "Add a Skin" button
   const addBtn = document.getElementById('btn-dressing-add-skin');
   const fileInput = document.getElementById('dressing-skin-file-input');
@@ -4480,8 +4699,14 @@ function initDressingRoomUI() {
   const handleImport = async (sourcePath) => {
     if (!sourcePath) return;
     try {
-      const imported = await api.importSkin(sourcePath);
-      showToast(`Added skin "${imported.name}"!`, 'success');
+      let imported = await api.importSkin(sourcePath);
+      const before = await api.listSkins();
+      const others = before.filter((x) => x.path !== imported.path).map((x) => x.path);
+      const { survivorOf } = await dedupeSkins(api, skinFileUrl, others);
+      const existing = survivorOf.get(imported.path);
+      if (existing) imported = existing;
+
+      showToast(existing ? 'That skin was already saved' : `Added skin "${imported.name}"!`, 'success');
 
       // Automatically equip the newly imported skin
       const accounts = await api.getAccounts().catch(() => []);
@@ -4733,6 +4958,112 @@ let skinMiniPreviewInstance = null;
 let skinMiniPreviewResizeObserver = null;
 let currentMiniPreviewSkinUrl = null;
 
+// Drag on the standee to orbit the camera around the player. After release the
+// camera waits briefly, then eases back to its starting angle. The listeners
+// live on the wrap (which survives renderer rebuilds) and always read the
+// current `skinMiniPreviewInstance`.
+function bindSkinMiniPreviewDrag(wrap) {
+  if (!wrap || wrap.dataset.orbitBound) return;
+  wrap.dataset.orbitBound = '1';
+
+  const RETURN_DELAY_MS = 1000;
+  const RETURN_DURATION_MS = 600;
+  const DRAG_THRESHOLD_PX = 4;
+  const RADIANS_PER_PX = 0.012;
+
+  let viewer = null; // renderer whose camera is currently moved
+  let home = null;   // its resting camera angle { theta, phi }
+  let pointer = null;
+  let dragged = false;
+  let timer = null;
+  let raf = null;
+
+  const readAngle = (cam) => {
+    const { x, y, z } = cam.position;
+    return { theta: Math.atan2(x, z), phi: Math.acos(y / Math.hypot(x, y, z)) };
+  };
+
+  const setAngle = (v, theta, phi) => {
+    const r = v.camera.position.length();
+    v.camera.position.set(
+      r * Math.sin(phi) * Math.sin(theta),
+      r * Math.cos(phi),
+      r * Math.sin(phi) * Math.cos(theta)
+    );
+    v.camera.lookAt(0, 0, 0);
+  };
+
+  const stopReturn = () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(raf);
+  };
+
+  const easeHome = () => {
+    const v = viewer;
+    const from = readAngle(v.camera);
+    // Take the shortest way round, even after several full spins.
+    const dTheta = Math.atan2(Math.sin(home.theta - from.theta), Math.cos(home.theta - from.theta));
+    const start = performance.now();
+    const step = (now) => {
+      if (v !== skinMiniPreviewInstance) return;
+      const t = Math.min(1, Math.max(0, (now - start) / RETURN_DURATION_MS));
+      const k = 1 - Math.pow(1 - t, 3);
+      setAngle(v, from.theta + dTheta * k, from.phi + (home.phi - from.phi) * k);
+      if (t < 1) raf = requestAnimationFrame(step);
+      else viewer = null;
+    };
+    raf = requestAnimationFrame(step);
+  };
+
+  wrap.addEventListener('pointerdown', (e) => {
+    dragged = false;
+    if (e.button !== 0 || !skinMiniPreviewInstance) return;
+    stopReturn();
+    // Keep the original resting angle if grabbed again before it got back.
+    if (viewer !== skinMiniPreviewInstance) {
+      viewer = skinMiniPreviewInstance;
+      home = readAngle(viewer.camera);
+    }
+    pointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    wrap.setPointerCapture(e.pointerId);
+  });
+
+  wrap.addEventListener('pointermove', (e) => {
+    if (!pointer || e.pointerId !== pointer.id || viewer !== skinMiniPreviewInstance) return;
+    const dx = e.clientX - pointer.x;
+    const dy = e.clientY - pointer.y;
+    if (!dragged && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+    dragged = true;
+    wrap.classList.add('dragging');
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    const a = readAngle(viewer.camera);
+    // Clamp the tilt so the camera can't flip over the top or bottom.
+    const phi = Math.min(Math.PI - 0.35, Math.max(0.35, a.phi - dy * RADIANS_PER_PX));
+    setAngle(viewer, a.theta - dx * RADIANS_PER_PX, phi);
+  });
+
+  const release = (e) => {
+    if (!pointer || e.pointerId !== pointer.id) return;
+    pointer = null;
+    wrap.classList.remove('dragging');
+    if (viewer && viewer === skinMiniPreviewInstance) {
+      timer = setTimeout(easeHome, RETURN_DELAY_MS);
+    }
+  };
+  wrap.addEventListener('pointerup', release);
+  wrap.addEventListener('pointercancel', release);
+  wrap.addEventListener('lostpointercapture', release);
+
+  // A drag must not count as a click (which opens the Dressing Room).
+  wrap.addEventListener('click', (e) => {
+    if (!dragged) return;
+    dragged = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+}
+
 async function initSkinMiniPreview() {
   const canvas = document.getElementById('skin-mini-preview-canvas');
   const wrap = document.getElementById('skin-mini-preview-wrap');
@@ -4812,6 +5143,8 @@ async function initSkinMiniPreview() {
       openSkinViewerModal();
     });
   }
+
+  bindSkinMiniPreviewDrag(wrap);
 
   // Clicking the 3D player model itself opens the Dressing Room.
   if (wrap && !wrap.dataset.dressingBound) {
@@ -4951,8 +5284,10 @@ async function updateSkinMiniPreview() {
     initSkinMiniPreview();
     return;
   }
+  const run = ++skinPreviewRun;
   try {
     const accounts = await api.getAccounts().catch(() => []);
+    if (run !== skinPreviewRun) return;
     const active = accounts.find(a => a.is_active);
 
     // Load active account's individual skin settings
@@ -4974,37 +5309,21 @@ async function updateSkinMiniPreview() {
     let elybyModel = null;
     if (!useUnknownSkin) {
       if (isElyby && active.username) {
-        // Ely.by accounts can't equip a local skin anymore (dressing room
-        // locks that out) — always prefer the live Ely.by texture over
-        // any stale currentSkinEquippedPath left over from before that
-        // lock existed, rather than silently showing an outdated skin.
-        //
-        // Loading the remote Ely.by URL directly into the 3D viewer kept
-        // showing stale images no matter how the URL was cache-busted, so
-        // instead this mirrors exactly how a normal equipped local skin
-        // loads: download the current texture to a local file first (a
-        // filename keyed by the skin's content hash, so a re-upload gets
-        // a genuinely new file instead of overwriting one that might
-        // still be cached under the old name), then load that local file
-        // via convertFileSrc — the same reliable path used everywhere
-        // else in the app for "my equipped skin".
+        // Always the live Ely.by skin, never a stale locally equipped one.
         try {
-          const info = await api.getElybySkinInfo(active.username);
-          if (info && info.skin_url) {
-            elybyModel = info.model === 'slim' ? 'slim' : 'classic';
-            const hashSuffix = info.skin_hash ? `_${info.skin_hash}` : '';
-            const localName = `elyby_${active.username}${hashSuffix}`;
-            const cached = await api.cacheSkinTexture(localName, info.skin_url);
-            skinUrl = window.__TAURI__.core.convertFileSrc(cached.path);
-          } else {
-            skinUrl = defaultOfflineSkin;
+          // Not downloaded yet: don't leave the previous account's skin up.
+          if (!elybySkinCache.has(active.username)) {
+            skinMiniPreviewInstance.loadSkin(defaultOfflineSkin, { model: 'auto-detect' })?.catch?.(() => {});
           }
+          const skin = await loadElybySkin(active.username);
+          skinUrl = skin.data_url;
+          elybyModel = skin.model;
         } catch (elybyErr) {
           console.warn('Could not load Ely.by skin, falling back:', elybyErr);
           skinUrl = defaultOfflineSkin;
         }
       } else if (currentSkinEquippedPath) {
-        skinUrl = window.__TAURI__.core.convertFileSrc(currentSkinEquippedPath);
+        skinUrl = skinFileUrl(currentSkinEquippedPath);
       } else if (active && active.username && !isOffline) {
         skinUrl = `https://mineskin.eu/skin/${encodeURIComponent(active.username)}`;
       } else if (active && active.username) {
@@ -5015,6 +5334,8 @@ async function updateSkinMiniPreview() {
     } else {
       skinUrl = unknownSkin;
     }
+
+    if (run !== skinPreviewRun) return; // the account changed while loading
 
     // Nametag resolution: Check anonymous setting
     let displayName = 'Unknown';
@@ -5033,6 +5354,7 @@ async function updateSkinMiniPreview() {
       }
     } catch (_) {}
 
+    skinMiniPreviewInstance.nameTagName = displayName;
     skinMiniPreviewInstance.nameTag = new NameTagObject(displayName, {
       font: '28px Minecraft, monospace',
       textStyle: '#ffffff',
@@ -5050,13 +5372,12 @@ async function updateSkinMiniPreview() {
     // Force load skin
     currentMiniPreviewSkinUrl = skinUrl;
     try {
-      await skinMiniPreviewInstance.loadSkin(skinUrl, { model: elybyModel || 'auto-detect' });
+      const chosenModel = !useUnknownSkin && !isElyby && currentSkinEquippedPath ? getSkinModel(currentSkinEquippedId) : null;
+      await skinMiniPreviewInstance.loadSkin(skinUrl, { model: elybyModel || chosenModel || 'auto-detect' });
       // Auto cache account skin texture if remote (Ely.by is already
       // cached above as part of resolving skinUrl, so skip it here).
-      if (!useUnknownSkin && !currentSkinEquippedPath && active && active.username && !isElyby) {
-        if (!isOffline) {
-          api.cacheSkinTexture(active.username, `https://mineskin.eu/skin/${encodeURIComponent(active.username)}`).catch(() => {});
-        }
+      if (!useUnknownSkin && !isElyby) {
+        syncRemoteSkin(active).then((changed) => { if (changed) updateSkinMiniPreview(); });
       }
     } catch (skinErr) {
       console.warn('Could not load skin, falling back to default:', skinErr);
@@ -5075,7 +5396,8 @@ async function updateSkinMiniPreview() {
     const anim = createSkinAnimation(currentSkinAnimName);
     if (anim) anim.speed = currentSkinSpeed;
     skinMiniPreviewInstance.animation = anim;
-    skinMiniPreviewInstance.renderPaused = false;
+    // Don't animate the hidden standee behind the open Dressing Room.
+    skinMiniPreviewInstance.renderPaused = !!isDressingRoomOpen();
 
     // Load equipped cape onto mini preview (uses cached capes)
     try {
@@ -5084,7 +5406,7 @@ async function updateSkinMiniPreview() {
           const capes = cached.capes || [];
           const activeCape = capes.find(c => c.state === 'ACTIVE');
           if (activeCape && activeCape.url) {
-            skinMiniPreviewInstance.loadCape(activeCape.url).catch(() => {});
+            skinMiniPreviewInstance.loadCape(activeCape.url, { backEquipment: currentSkinEquipType }).catch(() => {});
           } else {
             skinMiniPreviewInstance.resetCape();
           }
@@ -19581,7 +19903,7 @@ const BG = {
     this._scheduled = false;
     const s = settings || {};
     const enabled = true;
-    const ctx = this.ctx;
+    let ctx = this.ctx;
     const canvas = this.canvas;
 
     if (!ctx || !canvas) {
@@ -19646,6 +19968,20 @@ const BG = {
     const intensity = s.background_animation_intensity ?? 1.0;
     const aBoost = imageBgBoost * intensity;
 
+    // While the Dressing Room is open, the same animation code draws onto the
+    // room's own canvas, on top of the room's solid background.
+    const room = document.querySelector('#dressing-room-overlay.dr-open');
+    if (room) {
+      let fx = room.querySelector(':scope > .dressing-room-fx');
+      if (!fx) {
+        fx = document.createElement('canvas');
+        fx.className = 'dressing-room-fx';
+        room.prepend(fx);
+      }
+      if (fx.width !== W || fx.height !== H) { fx.width = W; fx.height = H; }
+      ctx = fx.getContext('2d');
+    }
+
     // ── Clear Canvas ──
     ctx.clearRect(0, 0, W, H);
 
@@ -19707,7 +20043,7 @@ const BG = {
           });
         }
       }
-      ctx.drawImage(this._staticCanvas, 0, 0);
+      if (!room) ctx.drawImage(this._staticCanvas, 0, 0);
     }
 
     // ── Animations ──
@@ -20121,10 +20457,6 @@ function showSetupAccountView(view) {
   });
 }
 
-function wzHeadUrl(a) {
-  return `https://mc-heads.net/avatar/${encodeURIComponent(a.mc_uuid || a.username || 'MHF_Steve')}/64`;
-}
-
 async function updateSetupAccountExistingMsg() {
   let accounts = [];
   try { accounts = (await api.getAccounts()) || []; } catch (_) {}
@@ -20135,12 +20467,13 @@ async function updateSetupAccountExistingMsg() {
       const kind = a.account_type === 'microsoft' ? 'Microsoft' : a.account_type === 'elyby' ? 'Ely.by' : 'Free/Offline';
       const init = wzEsc((a.username || '?').charAt(0).toUpperCase());
       return `<div class="wz-acc">
-        <span class="wz-acc-av"><b>${init}</b><img src="${wzEsc(wzHeadUrl(a))}" alt="" onerror="this.remove()"></span>
+        <span class="wz-acc-av"><b>${init}</b><img alt="" onerror="this.remove()"></span>
         <span class="wz-acc-name">${wzEsc(a.username)}</span>
         <span class="wz-acc-kind">${kind}</span>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
       </div>`;
     }).join('');
+    list.querySelectorAll('.wz-acc-av img').forEach((img, i) => setAccountHead(img, accounts[i]));
     list.classList.toggle('hidden', !accounts.length);
   }
   const choice = document.getElementById('setup-account-choice');

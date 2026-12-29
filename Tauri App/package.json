@@ -12,7 +12,9 @@
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
-    "skin3d": "^0.2.0"
+    "skin3d": "^0.2.0",
+    "skinview-utils": "^0.7.1",
+    "three": "^0.156.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.11.4",
