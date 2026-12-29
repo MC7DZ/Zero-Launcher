@@ -530,7 +530,7 @@ html.no-ui-animations .wz-sheet *, html.no-ui-animations .wz-sheet { animation: 
 /* ═══ Minecraft Pixel Font ═══ */
 @font-face {
   font-family: 'Minecraft';
-  src: url('../assets/fonts/minecraft.ttf') format('truetype');
+  src: url('../../assets/fonts/minecraft.ttf') format('truetype');
   font-weight: normal;
   font-style: normal;
   font-display: swap;
