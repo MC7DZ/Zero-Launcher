@@ -1437,3 +1437,14 @@ body:has(#dressing-room-overlay.dr-open) #custom-titlebar { right: 72px !importa
   transition: opacity 0.3s ease 0.08s, transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s;
 }
 html.no-ui-animations #dressing-room-overlay .dl-panel-heading { transition: none; }
+
+/* Borderless 3D player: the canvas spills past its view (see dressingStage.js),
+   so the stage is its positioning parent and the controls sit on top. */
+#dressing-room-overlay .dressing-stage { position: relative; }
+#dressing-room-overlay .dressing-stage > :not(.dressing-stage-view) { position: relative; z-index: 2; }
+#dressing-room-overlay .dressing-stage-view canvas { inset: auto; pointer-events: none; }
+#dressing-room-overlay .dressing-stage-view::before { border: none; }
+
+/* The zoomed player passes behind the skins and capes instead of being cut. */
+#dressing-room-overlay .dressing-stage { overflow: visible; }
+#dressing-room-overlay .dressing-room-modal { position: relative; z-index: 3; }
