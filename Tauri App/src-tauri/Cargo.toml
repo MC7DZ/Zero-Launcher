@@ -1,6 +1,6 @@
 [package]
 name = "ZeroLauncher"
-version = "2.3.7"
+version = "2.3.6"
 edition = "2021"
 
 # Smaller AppImage: optimize for size, strip symbols, drop unwind tables.
@@ -24,6 +24,7 @@ name = "zero_launcher_lib"
 crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]
+slint-build = "1.19"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -60,6 +61,8 @@ md4 = "0.10"
 flate2 = "1"
 tar = "0.4"
 base64 = "0.22"
+# Native game log window (src/log_window).
+slint = "1.19"
 
 [target.'cfg(windows)'.dependencies]
 mslnk = "0.1"

@@ -314,7 +314,7 @@ impl AppState {
         self.data_dir.join("instance_logs")
     }
 
-    fn instance_log_path(&self, version_id: &str) -> PathBuf {
+    pub(crate) fn instance_log_path(&self, version_id: &str) -> PathBuf {
         let safe: String = version_id
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '_' })
@@ -345,21 +345,6 @@ impl AppState {
         self.instance_log_files.lock().unwrap_or_else(|e| e.into_inner()).remove(version_id);
         let _ = std::fs::create_dir_all(self.instance_logs_dir());
         let _ = std::fs::write(self.instance_log_path(version_id), b"");
-    }
-
-    /// Read back the last saved console lines for an instance.
-    pub fn read_instance_log_file(&self, version_id: &str) -> Vec<LogEntry> {
-        let Ok(text) = std::fs::read_to_string(self.instance_log_path(version_id)) else {
-            return Vec::new();
-        };
-        let mut out: Vec<LogEntry> = text
-            .lines()
-            .filter_map(|l| serde_json::from_str::<LogEntry>(l).ok())
-            .collect();
-        if out.len() > MAX_INSTANCE_LOG_ENTRIES {
-            out.drain(..out.len() - MAX_INSTANCE_LOG_ENTRIES);
-        }
-        out
     }
 
     pub fn rename_instance_log_file(&self, old_id: &str, new_id: &str) {

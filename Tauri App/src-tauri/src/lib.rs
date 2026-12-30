@@ -3,6 +3,7 @@ mod ui_scale;
 mod commands;
 mod config;
 mod crashlog;
+mod log_window;
 mod crashreport;
 mod diagnostics;
 mod discord_rpc;
@@ -585,9 +586,9 @@ pub fn run() {
             commands::minecraft::cancel_download,
             commands::minecraft::get_running_instances,
             commands::minecraft::count_advancements,
-            commands::minecraft::get_instance_console_logs,
             commands::minecraft::kill_instance,
             commands::crash_analysis::take_pending_crash_report,
+            commands::logs::open_log_window,
             commands::minecraft::check_linux_zlib_conflict,
             commands::minecraft::install_linux_package,
             commands::minecraft::get_instance_disk_size,
@@ -799,4 +800,17 @@ fn set_windows_app_user_model_id(id: &str) {
     unsafe {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
+}
+/// Handles `--log-window <file> <title> <accent>`. Returns true if this
+/// process was a log window, so `main` must not start the launcher.
+pub fn run_log_window_if_requested() -> bool {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.len() != 5 || args[1] != log_window::FLAG {
+        return false;
+    }
+    let (title, accent) = (args[3].to_string_lossy(), args[4].to_string_lossy());
+    if let Err(e) = log_window::run(args[2].clone().into(), &title, &accent) {
+        eprintln!("log window failed: {e}");
+    }
+    true
 }

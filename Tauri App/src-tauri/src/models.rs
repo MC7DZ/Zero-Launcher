@@ -1157,15 +1157,6 @@ pub struct RunningInstanceInfo {
     pub running: bool,
 }
 
-/// A single console line tagged with the instance it belongs to, emitted on
-/// the `instance-log` event so per-instance console windows can filter to
-/// just their own output.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InstanceLogEvent {
-    pub version_id: String,
-    pub entry: LogEntry,
-}
-
 /// Emitted on the `game-advancement` event the moment a game-log line
 /// announcing a new advancement/goal/challenge is seen for a running
 /// instance, so the Game Advancements stat can tick up live instead of

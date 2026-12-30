@@ -2727,11 +2727,7 @@ pub async fn launch_minecraft(
     // either way.
     if auto_open_console {
         let entry = crate::models::LogEntry::new("INFO", "LAUNCHER", &command_line);
-        state.push_instance_log(&version_id, entry.clone());
-        let _ = app.emit(
-            "instance-log",
-            &crate::models::InstanceLogEvent { version_id: version_id.clone(), entry },
-        );
+        state.push_instance_log(&version_id, entry);
     }
 
     // Spawn the game process. Intentionally use `game_dir` (the instance's
@@ -2964,7 +2960,6 @@ pub async fn launch_minecraft(
                 let state_out = app_out.state::<AppState>();
                 state_out.push_instance_log(&vid_out, entry.clone());
                 let _ = app_out.emit("log-entry", &entry);
-                let _ = app_out.emit("instance-log", &InstanceLogEvent { version_id: vid_out.clone(), entry });
 
                 // Live-tick the Game Advancements stat the moment the game
                 // log announces one, instead of only finding out once the
@@ -2998,7 +2993,6 @@ pub async fn launch_minecraft(
                 let state_err = app_err.state::<AppState>();
                 state_err.push_instance_log(&vid_err, entry.clone());
                 let _ = app_err.emit("log-entry", &entry);
-                let _ = app_err.emit("instance-log", &InstanceLogEvent { version_id: vid_err.clone(), entry });
             }
         });
     }
@@ -3022,7 +3016,6 @@ pub async fn launch_minecraft(
         let state_done = app_done.state::<AppState>();
         state_done.push_instance_log(&vid_done, entry.clone());
         let _ = app_done.emit("log-entry", &entry);
-        let _ = app_done.emit("instance-log", &InstanceLogEvent { version_id: vid_done.clone(), entry });
 
         // Flip this instance's running flag off if it is still the same process
         // (if the user force-relaunched the instance, another newer process may now
@@ -3468,27 +3461,6 @@ pub async fn kill_instance(
         }
         Err(e) => Err(format!("Failed to run kill command: {e}")),
     }
-}
-
-/// Full console output captured so far for a given instance (used to
-/// populate a newly-opened console window before it starts receiving live
-/// `instance-log` events).
-#[tauri::command]
-pub async fn get_instance_console_logs(
-    state: State<'_, AppState>,
-    version_id: String,
-) -> Result<Vec<LogEntry>, String> {
-    {
-        let logs = state.instance_logs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(l) = logs.get(&version_id) {
-            if !l.is_empty() {
-                return Ok(l.clone());
-            }
-        }
-    }
-    // Nothing in memory (e.g. the launcher was restarted since the game ran):
-    // fall back to the console history saved on disk.
-    Ok(state.read_instance_log_file(&version_id))
 }
 
 /// Pause the currently running download/install, if any.

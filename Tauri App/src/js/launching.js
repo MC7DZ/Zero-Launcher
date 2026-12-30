@@ -111,28 +111,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     } catch (_) { window.close(); }
   };
 
-  /** Open the log console window for this instance without touching the launch. */
+  /** Open the native log window for this instance without touching the launch. */
   const openConsole = async () => {
-    const WebviewWindow = window.__TAURI__?.webviewWindow?.WebviewWindow;
-    if (!WebviewWindow || !versionId) return;
+    if (typeof invoke !== 'function' || !versionId) return;
     try {
-      const label = 'console-' + versionId.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const existing = await WebviewWindow.getByLabel(label).catch(() => null);
-      if (existing) {
-        try { await existing.unminimize?.(); await existing.show?.(); await existing.setFocus?.(); } catch (_) {}
-      } else {
-        const url = 'console.html?instance=' + encodeURIComponent(versionId)
-                  + '&name=' + encodeURIComponent(name || versionId);
-        new WebviewWindow(label, {
-          url,
-          title: 'Console — ' + (name || versionId),
-          width: 820,
-          height: 560,
-          minWidth: 480,
-          minHeight: 320,
-          focus: true,
-        });
-      }
+      await invoke('open_log_window', {
+        versionId,
+        title: name || versionId,
+        accent: '#B7B7B7',
+      });
     } catch (_) {}
   };
 

@@ -214,7 +214,7 @@ export function invoke(cmd, args, options) {
 
 /* ────────────────────────── listen wrapper ────────────────────────── */
 
-const QUIET_EVENTS = new Set(['log-entry', 'instance-log']);
+const QUIET_EVENTS = new Set(['log-entry']);
 const eventThrottle = new Map(); // name -> { last, skipped }
 
 export function listen(eventName, handler, options) {

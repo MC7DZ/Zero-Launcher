@@ -277,3 +277,15 @@ pub async fn export_logs(
 
     Ok(())
 }
+
+/// Open an instance's log in the native window.
+#[tauri::command]
+pub fn open_log_window(
+    state: tauri::State<'_, crate::state::AppState>,
+    version_id: String,
+    title: String,
+    accent: String,
+) -> Result<(), String> {
+    crate::log_window::spawn(&state.instance_log_path(&version_id), &title, &accent)
+        .map_err(|e| format!("Could not open the log window: {e}"))
+}

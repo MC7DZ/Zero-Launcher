@@ -725,7 +725,6 @@ const api = {
   getDefaultMcDir: () => invoke('get_default_minecraft_dir'),
   getRunningInstances: () => invoke('get_running_instances'),
   killInstance: (versionId) => invoke('kill_instance', { versionId }),
-  getInstanceConsoleLogs: (versionId) => invoke('get_instance_console_logs', { versionId }),
   checkLinuxZlibConflict: () => invoke('check_linux_zlib_conflict'),
   installLinuxPackage: (packageType) => invoke('install_linux_package', { packageType }),
   discoverSearch: (query, projectType, loader, gameVersion, categories, environment, license, openSourceOnly, page, limit, platform) =>
@@ -774,39 +773,15 @@ const api = {
     invoke('get_preset_installed_mods', { presetId, directory }),
   applyPresetConfig: (presetId, directory) =>
     invoke('apply_preset_config', { presetId, directory }),
-  onInstanceLog: (cb) => listen('instance-log', cb),
   onRunningInstancesChanged: (cb) => listen('running-instances-changed', cb),
   onInstancesChanged: (cb) => listen('instances-changed', cb),
   onGameAdvancement: (cb) => listen('game-advancement', cb),
-  openInstanceConsoleWindow: async (versionId, name) => {
-    const { WebviewWindow } = window.__TAURI__.webviewWindow;
-    const label = 'console-' + versionId.replace(/[^a-zA-Z0-9_-]/g, '_');
-    try {
-      const existing = await WebviewWindow.getByLabel(label);
-      if (existing) {
-        try {
-          if (existing.unminimize) await existing.unminimize();
-          if (existing.show) await existing.show();
-          if (existing.setFocus) await existing.setFocus();
-        } catch (focusErr) {
-          console.warn('Could not focus existing console window:', focusErr);
-        }
-        return;
-      }
-    } catch (checkErr) {
-      console.warn('Error checking existing console window:', checkErr);
-    }
-    const url = 'console.html?instance=' + encodeURIComponent(versionId) + '&name=' + encodeURIComponent(name || versionId);
-    new WebviewWindow(label, {
-      url,
-      title: 'Console — ' + (name || versionId),
-      width: 820,
-      height: 560,
-      minWidth: 480,
-      minHeight: 320,
-      focus: true,
-    });
-  },
+  openInstanceConsoleWindow: (versionId, name) =>
+    invoke('open_log_window', {
+      versionId,
+      title: name || versionId,
+      accent: settings?.accent_color || '#B7B7B7',
+    }),
 };
 
 // ── State ──

@@ -53,5 +53,7 @@ fn main() {
         }
     }
 
+    slint_build::compile("src/log_window/logs.slint").expect("log window UI failed to compile");
+
     tauri_build::build()
 }

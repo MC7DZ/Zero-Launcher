@@ -215,10 +215,9 @@ pub fn debug(app: &tauri::AppHandle, state: &AppState, source: &str, msg: &str) 
 }
 
 /// Same as [`log`], but also pushes the entry into `version_id`'s own
-/// console history and fires `instance-log` for it — so a per-instance
-/// console window (or the running-instances panel opened right after
-/// pressing Play) sees this line immediately, instead of only picking up
-/// output from the point the game process itself is spawned onward.
+/// console history (so the on-disk log file and crash analysis see it
+/// immediately, instead of only picking up output from the point the game
+/// process itself is spawned onward).
 ///
 /// Meant for the handful of launch-time messages (Java setup, file
 /// verification, xrandr checks, etc.) that happen before there's an
@@ -235,11 +234,7 @@ pub fn log_for_instance(
 
     let redacted = redact_paths(state, message);
     let entry = crate::models::LogEntry::new(level, source, &redacted);
-    state.push_instance_log(version_id, entry.clone());
-    let _ = app.emit(
-        "instance-log",
-        &crate::models::InstanceLogEvent { version_id: version_id.to_string(), entry },
-    );
+    state.push_instance_log(version_id, entry);
 }
 
 /// [`log_for_instance`] at INFO level.
