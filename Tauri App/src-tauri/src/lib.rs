@@ -801,15 +801,18 @@ fn set_windows_app_user_model_id(id: &str) {
         let _ = SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
     }
 }
-/// Handles `--log-window <file> <title> <accent>`. Returns true if this
+/// Handles `--log-window <file> <title> <accent> [icon] [logs_dir]`. Returns true if this
 /// process was a log window, so `main` must not start the launcher.
 pub fn run_log_window_if_requested() -> bool {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    if args.len() != 5 || args[1] != log_window::FLAG {
+    if !(5..=7).contains(&args.len()) || args[1] != log_window::FLAG {
         return false;
     }
-    let (title, accent) = (args[3].to_string_lossy(), args[4].to_string_lossy());
-    if let Err(e) = log_window::run(args[2].clone().into(), &title, &accent) {
+    let title = args[3].to_string_lossy();
+    let accent = args[4].to_string_lossy();
+    let icon = args.get(5).map(|s| s.to_string_lossy()).unwrap_or_default();
+    let logs_dir = args.get(6).map(|s| s.to_string_lossy()).unwrap_or_default();
+    if let Err(e) = log_window::run(args[2].clone().into(), &title, &accent, &icon, &logs_dir) {
         eprintln!("log window failed: {e}");
     }
     true

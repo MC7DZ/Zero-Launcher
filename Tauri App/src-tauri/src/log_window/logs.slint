@@ -1,94 +1,1167 @@
-import { ListView, LineEdit, Palette } from "std-widgets.slint";
+import { ListView, Palette } from "std-widgets.slint";
 
-export struct Row { time: string, level: string, message: string }
+export struct Row {
+    time: string,
+    level: string,
+    pre: string,
+    hit: string,
+    post: string,
+    is_cont: bool,
+    entry_idx: int,
+    selected: bool,
+}
 
-component Pill inherits Rectangle {
+component SegmentButton inherits Rectangle {
     in property <string> text;
-    in property <bool> on;
-    in property <color> accent;
+    in property <bool> active: false;
+    in property <color> active-fg: #ffffff;
+    in property <color> text-fg: #e2e2ea;
+    in property <bool> is-light: false;
+    in property <length> radius: 4px;
     callback clicked;
-    height: 30px;
-    min-width: label.preferred-width + 22px;
-    border-radius: 15px;
-    background: on ? accent.with-alpha(0.22) : touch.has-hover ? #ffffff18 : #ffffff0a;
-    label := Text { text: root.text; color: root.on ? #ffffff : #a8a8a8; font-size: 12px; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 22px;
+    width: label.preferred-width + 16px;
+    border-radius: root.radius;
+    background: root.active ? (root.is-light ? #ffffff : #ffffff16)
+              : touch.has-hover ? (root.is-light ? #0000000a : #ffffff08)
+              : transparent;
+    animate background { duration: 100ms; easing: ease-out; }
+
+    label := Text {
+        text: root.text;
+        color: root.active ? root.active-fg
+             : touch.has-hover ? root.text-fg.with-alpha(0.75)
+             : root.text-fg.with-alpha(0.42);
+        font-size: 11.5px;
+        font-weight: root.active ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: 100ms; easing: ease-out; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component GhostButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> highlight: false;
+    in property <bool> active: false;
+    in property <color> accent: #b7b7b7;
+    in property <color> text-fg: #e2e2ea;
+    in property <bool> is-light: false;
+    in property <length> radius: 6px;
+    in property <length> pad-x: 16px;
+    callback clicked;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 26px;
+    width: label.preferred-width + root.pad-x;
+    border-radius: root.radius;
+    background: touch.pressed ? (root.is-light ? #00000018 : #ffffff1a)
+              : root.active ? (root.is-light ? #00000012 : #ffffff14)
+              : touch.has-hover ? (root.is-light ? #0000000d : #ffffff10)
+              : transparent;
+    animate background { duration: 90ms; easing: ease-out; }
+
+    label := Text {
+        text: root.text;
+        color: root.highlight ? root.accent
+             : (root.active || touch.has-hover) ? root.text-fg
+             : root.text-fg.with-alpha(0.76);
+        font-size: 11.5px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: 100ms; easing: ease-out; }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MenuToggle inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked: false;
+    in property <color> accent: #b7b7b7;
+    in property <color> text-fg: #e2e2ea;
+    in property <bool> is-light: false;
+    in property <length> radius: 4px;
+    callback toggled;
+
+    height: 26px;
+    border-radius: root.radius;
+    background: touch.has-hover ? (root.is-light ? #0000000a : #ffffff0c) : transparent;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        Text {
+            text: root.label;
+            color: root.text-fg.with-alpha(0.88);
+            font-size: 11.5px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+
+        Rectangle {
+            width: 28px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 8px;
+            background: root.checked ? root.accent.with-alpha(0.85)
+                      : (root.is-light ? #00000022 : #ffffff1c);
+            animate background { duration: 110ms; }
+
+            Rectangle {
+                x: root.checked ? 14px : 2px;
+                y: 2px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                background: root.checked && !root.is-light ? #111114 : #ffffff;
+                animate x { duration: 110ms; easing: ease-out; }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
 }
 
 export component LogWindow inherits Window {
     in property <string> heading;
+    in property <image> custom-icon;
+    in property <bool> has-custom-icon: false;
+    in property <string> loader-kind: "vanilla";
     in property <color> accent: #b7b7b7;
+    in property <color> window-bg: #0a0a0f;
+    in property <color> panel-bg: #13131a;
+    in property <color> log-bg: #060608;
+    in property <color> search-bg: #1a1a24;
+    in property <color> text-fg: #e2e2ea;
+    in property <bool> is-light: false;
+    in property <length> ui-radius: 6px;
+    in property <string> ui-font: "";
+
     in property <[Row]> rows;
     in property <string> status;
-    in-out property <string> search <=> box.text;
+    in property <string> feedback;
+    in property <string> match-info;
+    in property <string> upload-label: "Upload";
+    in property <string> upload-url;
+    in-out property <bool> confirm-upload: false;
+    in property <int> selected-count: 0;
+    in-out property <string> search <=> search-input.text;
     in-out property <bool> info: true;
     in-out property <bool> warn: true;
     in-out property <bool> error: true;
+    in-out property <bool> debug: true;
     in-out property <bool> follow: true;
+    in-out property <bool> wrap: true;
+    in-out property <bool> copied: false;
+    in-out property <bool> settings-open: false;
+    in-out property <int> log-font-px: 12;
+    in-out property <bool> show-time: true;
+    in-out property <bool> show-level: true;
+    in-out property <bool> smooth-enabled: true;
+    in-out property <length> scroll-target-y: 0px;
+    in-out property <length> scroll-vel: 0px;
+    in-out property <bool> smooth-active: false;
+
+    property <length> row-h: round(root.log-font-px * 1.75) * 1px;
+    property <length> msg-x: 8px + (root.show-time ? 90px : 0px) + (root.show-level ? 52px : 0px);
+    out property <int> wrap-cols: max(40, floor((list.visible-width - root.msg-x - 10px) / (root.log-font-px * 0.61px)));
+
     callback filter-changed;
     callback copy-shown;
+    callback clear-logs;
     callback open-folder;
+    callback upload-logs;
+    callback open-upload;
+    callback wrap-changed(int);
+    callback row-clicked(int, bool, bool);
+    callback row-double-clicked(int);
+    callback select-all-rows;
+    callback clear-selection;
+    callback step-selection(int, bool);
+    callback load-more-above;
 
     public function copy(text: string) {
         clip.text = text;
         clip.select-all();
         clip.copy();
     }
+
+    public function smooth-scroll-to(target: length) {
+        let min-y = min(0px, list.visible-height - list.content-height);
+        let clamped = clamp(target, min-y, 0px);
+        if (!root.smooth-enabled) {
+            list.content-y = clamped;
+            root.scroll-target-y = clamped;
+            root.scroll-vel = 0px;
+            root.smooth-active = false;
+        } else {
+            root.scroll-target-y = clamped;
+            root.smooth-active = true;
+        }
+    }
+
+    public function wheel-scroll(dy: length) {
+        let min-y = min(0px, list.visible-height - list.content-height);
+        let base = root.smooth-active ? root.scroll-target-y : list.content-y;
+        let next = clamp(base + dy * 1.8, min-y, 0px);
+        root.follow = next <= min-y + 24px;
+        root.smooth-scroll-to(next);
+    }
+
     public function to-bottom() {
-        if (follow) { list.content-y = min(0px, list.visible-height - list.content-height); }
+        let min-y = min(0px, list.visible-height - list.content-height);
+        if (!root.smooth-enabled || abs(min-y - list.content-y) > 400px) {
+            list.content-y = min-y;
+            root.scroll-target-y = min-y;
+            root.scroll-vel = 0px;
+            root.smooth-active = false;
+        } else {
+            root.smooth-scroll-to(min-y);
+        }
+    }
+
+    public function to-top() {
+        root.smooth-scroll-to(0px);
+    }
+
+    public function shift-scroll(dy: length) {
+        list.content-y += dy;
+        root.scroll-target-y += dy;
+    }
+
+    public function zoom-in() {
+        if (root.log-font-px < 20) {
+            root.log-font-px += 1;
+            if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+        }
+    }
+
+    public function zoom-out() {
+        if (root.log-font-px > 9) {
+            root.log-font-px -= 1;
+            if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+        }
+    }
+
+    public function zoom-reset() {
+        if (root.log-font-px != 12) {
+            root.log-font-px = 12;
+            if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+        }
+    }
+
+    public function focus-search() {
+        root.settings-open = false;
+        search-input.focus();
+        search-input.select-all();
     }
 
     title: heading + " - Logs";
-    background: #141416;
-    preferred-width: 920px;
-    preferred-height: 580px;
-    min-width: 640px;
-    min-height: 320px;
-    init => { Palette.color-scheme = ColorScheme.dark; }
+    background: root.window-bg;
+    default-font-family: root.ui-font;
+    preferred-width: 980px;
+    preferred-height: 620px;
+    min-width: 680px;
+    min-height: 360px;
+    init => {
+        Palette.color-scheme = root.is-light ? ColorScheme.light : ColorScheme.dark;
+        key-scope.focus();
+    }
 
     clip := TextInput { visible: false; width: 0; height: 0; single-line: false; }
 
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            Text { text: root.heading; color: white; font-size: 17px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-            Pill { text: "Follow"; on: root.follow; accent: root.accent; clicked => { root.follow = !root.follow; root.to-bottom(); } }
-            Pill { text: "Copy"; accent: root.accent; clicked => { root.copy-shown(); } }
-            Pill { text: "Open folder"; accent: root.accent; clicked => { root.open-folder(); } }
+    smooth-timer := Timer {
+        interval: 8ms;
+        running: root.smooth-active;
+        triggered => {
+            let min-y = min(0px, list.visible-height - list.content-height);
+            let target = clamp(root.scroll-target-y, min-y, 0px);
+            let diff = target - list.content-y;
+            if (abs(diff) < 0.5px && abs(root.scroll-vel) < 0.5px) {
+                list.content-y = target;
+                root.scroll-vel = 0px;
+                root.smooth-active = false;
+            } else {
+                root.scroll-vel = root.scroll-vel * 0.62 + diff * 0.035;
+                list.content-y = clamp(list.content-y + root.scroll-vel, min-y, 0px);
+            }
         }
-        HorizontalLayout {
-            spacing: 8px;
-            box := LineEdit { placeholder-text: "Search logs…"; horizontal-stretch: 1; edited => { root.filter-changed(); } }
-            Pill { text: "Info"; on: root.info; accent: root.accent; clicked => { root.info = !root.info; root.filter-changed(); } }
-            Pill { text: "Warnings"; on: root.warn; accent: root.accent; clicked => { root.warn = !root.warn; root.filter-changed(); } }
-            Pill { text: "Errors"; on: root.error; accent: root.accent; clicked => { root.error = !root.error; root.filter-changed(); } }
-        }
-        Rectangle {
-            background: #0d0d0f;
-            border-radius: 10px;
-            vertical-stretch: 1;
-            list := ListView {
-                x: 8px; y: 6px;
-                width: parent.width - 16px;
-                height: parent.height - 12px;
-                changed content-height => { root.to-bottom(); }
-                changed visible-height => { root.to-bottom(); }
-                scrolled => { root.follow = self.content-y <= self.visible-height - self.content-height + 20px; }
-                for row in root.rows: HorizontalLayout {
-                    spacing: 8px;
-                    padding-top: 1px;
-                    padding-bottom: 1px;
-                    Text { text: row.time; width: 84px; color: #6c6c72; font-size: 12px; }
-                    Text { text: row.level; width: 42px; font-size: 12px; font-weight: 700;
-                        color: row.level == "ERROR" ? #ff6b6b : row.level == "WARN" ? #f5c04a : root.accent; }
-                    Text { text: row.message; wrap: word-wrap; horizontal-stretch: 1; font-size: 12px;
-                        color: row.level == "ERROR" ? #ffb3b3 : row.level == "WARN" ? #f7dca0 : #d8d8dc; }
+    }
+
+    key-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        key-pressed(event) => {
+            if (root.confirm-upload) {
+                if (event.text == Key.Escape) { root.confirm-upload = false; }
+                return accept;
+            }
+            let ctrl = event.modifiers.control || event.modifiers.meta;
+            if (ctrl && (event.text == "f" || event.text == "F" || event.text == "\u{0006}")) {
+                root.focus-search();
+                return accept;
+            }
+            if (ctrl && (event.text == "+" || event.text == "=")) {
+                root.zoom-in();
+                return accept;
+            }
+            if (ctrl && (event.text == "-" || event.text == "_")) {
+                root.zoom-out();
+                return accept;
+            }
+            if (ctrl && event.text == "0") {
+                root.zoom-reset();
+                return accept;
+            }
+            if (ctrl && (event.text == "l" || event.text == "L" || event.text == "\u{000c}" || event.text == "k" || event.text == "K" || event.text == "\u{000b}")) {
+                root.clear-logs();
+                return accept;
+            }
+            if (!search-input.has-focus) {
+                if (ctrl && (event.text == "c" || event.text == "C" || event.text == "\u{0003}")) {
+                    root.copy-shown();
+                    return accept;
+                }
+                if (ctrl && (event.text == "a" || event.text == "A" || event.text == "\u{0001}")) {
+                    root.select-all-rows();
+                    return accept;
+                }
+                if (event.text == Key.Escape) {
+                    if (root.settings-open) {
+                        root.settings-open = false;
+                    } else {
+                        root.clear-selection();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.End) {
+                    root.follow = true;
+                    root.to-bottom();
+                    return accept;
+                }
+                if (event.text == Key.Home) {
+                    root.follow = false;
+                    root.to-top();
+                    return accept;
+                }
+                if (event.text == Key.UpArrow) {
+                    root.step-selection(-1, event.modifiers.shift);
+                    return accept;
+                }
+                if (event.text == Key.DownArrow) {
+                    root.step-selection(1, event.modifiers.shift);
+                    return accept;
+                }
+                if (event.text == Key.PageUp) {
+                    root.follow = false;
+                    let base = root.smooth-active ? root.scroll-target-y : list.content-y;
+                    root.smooth-scroll-to(base + list.visible-height * 0.85);
+                    return accept;
+                }
+                if (event.text == Key.PageDown) {
+                    let min-y = min(0px, list.visible-height - list.content-height);
+                    let base = root.smooth-active ? root.scroll-target-y : list.content-y;
+                    let next = clamp(base - list.visible-height * 0.85, min-y, 0px);
+                    root.follow = next <= min-y + 24px;
+                    root.smooth-scroll-to(next);
+                    return accept;
+                }
+                if (!ctrl && !event.modifiers.alt && (event.text == "f" || event.text == "F" || event.text == " ")) {
+                    root.follow = !root.follow;
+                    if (root.follow) { root.to-bottom(); }
+                    return accept;
+                }
+                if (!ctrl && !event.modifiers.alt && (event.text == "w" || event.text == "W")) {
+                    root.wrap = !root.wrap;
+                    root.filter-changed();
+                    return accept;
                 }
             }
-            if root.rows.length == 0: Text { text: "No log lines to show"; color: #6c6c72; }
+            reject
         }
-        Text { text: root.status; color: #6c6c72; font-size: 11px; }
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            // ── Header ──
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: stretch;
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 5px;
+                    clip: true;
+
+                    Image {
+                        width: 22px;
+                        height: 22px;
+                        image-fit: contain;
+                        source: root.has-custom-icon ? root.custom-icon
+                              : root.loader-kind == "fabric" ? @image-url("../../icons/loaders/fabric.png")
+                              : root.loader-kind == "forge" ? @image-url("../../icons/loaders/forge.png")
+                              : root.loader-kind == "neoforge" ? @image-url("../../icons/loaders/neoforge.png")
+                              : root.loader-kind == "quilt" ? @image-url("../../icons/loaders/quilt.png")
+                              : root.loader-kind == "vanilla" ? @image-url("../../icons/loaders/vanilla.png")
+                              : @image-url("../../icons/shortcut.png");
+                    }
+                }
+
+                Text {
+                    text: root.heading;
+                    color: root.text-fg;
+                    font-size: 14.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                // Gear settings button (to the left of Follow)
+                GhostButton {
+                    text: "⚙";
+                    active: root.settings-open;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: root.ui-radius;
+                    pad-x: 12px;
+                    clicked => {
+                        root.settings-open = !root.settings-open;
+                        key-scope.focus();
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    height: 26px;
+                    border-radius: root.ui-radius;
+                    border-width: 1px;
+                    border-color: root.is-light ? #00000014 : #ffffff10;
+                    background: root.panel-bg;
+
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+
+                        SegmentButton {
+                            text: "Follow";
+                            active: root.follow;
+                            active-fg: root.accent;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => {
+                                root.follow = !root.follow;
+                                if (root.follow) { root.to-bottom(); }
+                                key-scope.focus();
+                            }
+                        }
+                        SegmentButton {
+                            text: "Wrap";
+                            active: root.wrap;
+                            active-fg: root.text-fg;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => {
+                                root.wrap = !root.wrap;
+                                root.filter-changed();
+                                key-scope.focus();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    width: 1px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    background: root.is-light ? #00000018 : #ffffff14;
+                }
+
+                GhostButton {
+                    text: root.copied ? "Copied!"
+                        : root.selected-count > 0 ? "Copy (" + root.selected-count + ")"
+                        : "Copy";
+                    highlight: root.copied;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: root.ui-radius;
+                    clicked => { root.copy-shown(); key-scope.focus(); }
+                }
+                GhostButton {
+                    text: "Clear";
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: root.ui-radius;
+                    clicked => { root.clear-logs(); key-scope.focus(); }
+                }
+                GhostButton {
+                    text: root.upload-label;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: root.ui-radius;
+                    clicked => { root.confirm-upload = true; key-scope.focus(); }
+                }
+                GhostButton {
+                    text: "Open folder";
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: root.ui-radius;
+                    clicked => { root.open-folder(); key-scope.focus(); }
+                }
+            }
+
+            // ── Search & Level Filters ──
+            HorizontalLayout {
+                spacing: 6px;
+
+                Rectangle {
+                    height: 28px;
+                    horizontal-stretch: 1;
+                    border-radius: root.ui-radius;
+                    border-width: 1px;
+                    border-color: search-input.has-focus ? root.accent.with-alpha(0.65)
+                                : (root.is-light ? #0000001a : #ffffff14);
+                    background: root.search-bg;
+                    animate border-color { duration: 110ms; easing: ease-out; }
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 6px;
+
+                        Text {
+                            horizontal-stretch: 0;
+                            text: "⌕";
+                            color: root.text-fg.with-alpha(0.45);
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            clip: true;
+
+                            Text {
+                                x: 0;
+                                width: parent.width;
+                                height: parent.height;
+                                text: "Search logs… (Ctrl+F)";
+                                color: root.text-fg.with-alpha(0.4);
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                                opacity: search-input.text == "" ? 1.0 : 0.0;
+                                animate opacity { duration: 100ms; easing: ease-out; }
+                            }
+
+                            search-input := TextInput {
+                                width: parent.width;
+                                height: parent.height;
+                                color: root.text-fg;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                                single-line: true;
+                                edited => { root.filter-changed(); }
+                                key-pressed(ev) => {
+                                    if (ev.text == Key.Escape) {
+                                        if (self.text != "") {
+                                            self.text = "";
+                                            root.filter-changed();
+                                        } else {
+                                            key-scope.focus();
+                                        }
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                            }
+                        }
+
+                        if root.match-info != "": Text {
+                            horizontal-stretch: 0;
+                            text: root.match-info;
+                            color: root.text-fg.with-alpha(0.48);
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            width: search-input.text != "" ? 18px : 0px;
+                            height: 18px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            clip: true;
+                            opacity: search-input.text != "" ? 1.0 : 0.0;
+                            background: clear-touch.has-hover ? (root.is-light ? #00000014 : #ffffff18) : transparent;
+                            animate opacity { duration: 100ms; }
+                            Text {
+                                text: "×";
+                                color: root.text-fg.with-alpha(0.7);
+                                font-size: 13px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            clear-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                enabled: search-input.text != "";
+                                clicked => {
+                                    search-input.text = "";
+                                    root.filter-changed();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 0;
+                    height: 26px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: root.ui-radius;
+                    border-width: 1px;
+                    border-color: root.is-light ? #00000014 : #ffffff10;
+                    background: root.panel-bg;
+
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+
+                        SegmentButton {
+                            text: "Info";
+                            active: root.info;
+                            active-fg: root.text-fg;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => { root.info = !root.info; root.filter-changed(); key-scope.focus(); }
+                        }
+                        SegmentButton {
+                            text: "Warn";
+                            active: root.warn;
+                            active-fg: root.is-light ? #b45309 : #fbbf24;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => { root.warn = !root.warn; root.filter-changed(); key-scope.focus(); }
+                        }
+                        SegmentButton {
+                            text: "Error";
+                            active: root.error;
+                            active-fg: root.is-light ? #dc2626 : #ff7b7b;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => { root.error = !root.error; root.filter-changed(); key-scope.focus(); }
+                        }
+                        SegmentButton {
+                            text: "Debug";
+                            active: root.debug;
+                            active-fg: root.is-light ? #52525b : #a1a1aa;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: max(2px, root.ui-radius - 2px);
+                            clicked => { root.debug = !root.debug; root.filter-changed(); key-scope.focus(); }
+                        }
+                    }
+                }
+            }
+
+            // ── Log Viewport ──
+            Rectangle {
+                background: root.log-bg;
+                border-radius: max(4px, root.ui-radius);
+                border-width: 1px;
+                border-color: root.is-light ? #00000018 : #ffffff12;
+                vertical-stretch: 1;
+                clip: true;
+
+                list := ListView {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 8px;
+                    height: parent.height - 8px;
+
+                    changed visible-width => {
+                        if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+                    }
+                    scrolled => {
+                        root.follow = self.content-y <= self.visible-height - self.content-height + 24px;
+                        if (self.content-y > -200px && !root.follow) {
+                            root.load-more-above();
+                        }
+                    }
+
+                    for row in root.rows: Rectangle {
+                        height: root.row-h;
+                        border-radius: 3px;
+                        background: row.selected ? root.accent.with-alpha(root.is-light ? 0.22 : 0.20)
+                                  : row-touch.has-hover ? (root.is-light ? #00000009 : #ffffff0a)
+                                  : row.level == "ERROR" ? #ef44440e
+                                  : row.level == "WARN" ? #f59e0b09
+                                  : transparent;
+
+                        Rectangle {
+                            x: 0;
+                            y: 2px;
+                            width: row.selected ? 2.5px : 0px;
+                            height: parent.height - 4px;
+                            border-radius: 1.5px;
+                            background: root.accent;
+                        }
+
+                        row-touch := TouchArea {
+                            scroll-event(ev) => {
+                                root.wheel-scroll(ev.delta-y);
+                                accept
+                            }
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                    key-scope.focus();
+                                    root.row-clicked(row.entry_idx, ev.modifiers.control || ev.modifiers.meta, ev.modifiers.shift);
+                                }
+                            }
+                            double-clicked => {
+                                root.row-double-clicked(row.entry_idx);
+                            }
+                        }
+
+                        Text {
+                            visible: root.show-time;
+                            x: 8px;
+                            y: 0;
+                            width: 82px;
+                            height: parent.height;
+                            text: row.is_cont ? "" : row.time;
+                            color: root.text-fg.with-alpha(0.42);
+                            font-family: "monospace";
+                            font-size: (root.log-font-px - 0.5) * 1px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle {
+                            visible: root.show-level;
+                            x: root.show-time ? 96px : 8px;
+                            y: (parent.height - self.height) / 2;
+                            width: 44px;
+                            height: 15px;
+                            border-radius: 3px;
+                            background: row.is_cont ? transparent
+                                      : row.level == "ERROR" ? #ef444424
+                                      : row.level == "WARN" ? #f59e0b22
+                                      : row.level == "DEBUG" ? #9ca3af1a
+                                      : root.accent.with-alpha(0.16);
+
+                            Text {
+                                width: 44px;
+                                height: 15px;
+                                text: row.is_cont ? "↳" : row.level == "ERROR" ? "ERR" : row.level;
+                                color: row.is_cont ? root.text-fg.with-alpha(0.3)
+                                     : row.level == "ERROR" ? (root.is-light ? #dc2626 : #ff7b7b)
+                                     : row.level == "WARN" ? (root.is-light ? #b45309 : #fbbf24)
+                                     : row.level == "DEBUG" ? (root.is-light ? #52525b : #9ca3af)
+                                     : root.accent;
+                                font-family: "monospace";
+                                font-size: 10px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // Fast single-Text path when there's no search highlight
+                        if row.hit == "": Text {
+                            x: root.msg-x;
+                            y: 0;
+                            width: parent.width - root.msg-x - 8px;
+                            height: parent.height;
+                            text: row.post;
+                            font-family: "monospace";
+                            font-size: root.log-font-px * 1px;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
+                                 : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
+                                 : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
+                                 : root.text-fg;
+                        }
+
+                        // Highlighted path only when a search query matched this line
+                        if row.hit != "": Rectangle {
+                            x: root.msg-x;
+                            y: 0;
+                            width: parent.width - root.msg-x - 8px;
+                            height: parent.height;
+                            clip: true;
+
+                            HorizontalLayout {
+                                spacing: 0;
+
+                                if row.pre != "": Text {
+                                    horizontal-stretch: 0;
+                                    text: row.pre;
+                                    font-family: "monospace";
+                                    font-size: root.log-font-px * 1px;
+                                    vertical-alignment: center;
+                                    color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
+                                         : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
+                                         : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
+                                         : root.text-fg;
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: parent.height - 4px;
+                                    y: 2px;
+                                    width: hit-txt.preferred-width + 2px;
+                                    border-radius: 2px;
+                                    background: root.accent.with-alpha(root.is-light ? 0.32 : 0.34);
+
+                                    hit-txt := Text {
+                                        text: row.hit;
+                                        font-family: "monospace";
+                                        font-size: root.log-font-px * 1px;
+                                        font-weight: 700;
+                                        color: root.is-light ? #111114 : #ffffff;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.post;
+                                    font-family: "monospace";
+                                    font-size: root.log-font-px * 1px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
+                                         : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
+                                         : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
+                                         : root.text-fg;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Top & bottom edge fade overlays (replaces expensive per-row opacity layers)
+                Rectangle {
+                    x: 4px;
+                    y: 4px;
+                    width: parent.width - 20px;
+                    height: 16px;
+                    background: @linear-gradient(180deg, root.log-bg 0%, root.log-bg.with-alpha(0.0) 100%);
+                }
+                Rectangle {
+                    x: 4px;
+                    y: parent.height - 20px;
+                    width: parent.width - 20px;
+                    height: 16px;
+                    background: @linear-gradient(0deg, root.log-bg 0%, root.log-bg.with-alpha(0.0) 100%);
+                }
+
+                Text {
+                    text: "No log lines to show";
+                    color: root.text-fg.with-alpha(0.45);
+                    font-size: 12px;
+                    opacity: root.rows.length == 0 ? 1.0 : 0.0;
+                    animate opacity { duration: 150ms; easing: ease-out; }
+                }
+
+                Rectangle {
+                    x: parent.width - self.width - 14px;
+                    y: parent.height - self.height - 12px;
+                    width: jump-label.preferred-width + 20px;
+                    height: 26px;
+                    border-radius: root.ui-radius;
+                    background: root.accent;
+                    opacity: (!root.follow && root.rows.length > 0) ? 1.0 : 0.0;
+                    visible: self.opacity > 0.01;
+                    animate opacity { duration: 140ms; easing: ease-out; }
+
+                    jump-label := Text {
+                        text: "↓ Jump to latest";
+                        color: #111114;
+                        font-size: 11.5px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        enabled: !root.follow && root.rows.length > 0;
+                        clicked => {
+                            root.follow = true;
+                            root.to-bottom();
+                        }
+                    }
+                }
+            }
+
+            // ── Footer Status ──
+            HorizontalLayout {
+                Text {
+                    text: root.status;
+                    color: root.text-fg.with-alpha(0.5);
+                    font-size: 11px;
+                    horizontal-stretch: 0;
+                    animate color { duration: 140ms; }
+                }
+                // Link to the last upload; click to open it in the browser
+                if root.upload-url != "": HorizontalLayout {
+                    horizontal-stretch: 0;
+                    padding-left: 10px;
+                    link := Text {
+                        text: root.upload-url;
+                        color: root.is-light ? #1d4ed8 : #60a5fa;
+                        font-size: 11px;
+                        Rectangle {
+                            x: 0;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: link.color;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-upload(); }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    text: root.feedback != "" ? root.feedback
+                        : "Ctrl+Click toggle · Shift+Click range · Ctrl+C copy · Ctrl+F search · Ctrl+/-/0 zoom";
+                    color: root.feedback != "" ? root.accent : root.text-fg.with-alpha(0.42);
+                    font-size: 11px;
+                    animate color { duration: 160ms; easing: ease-out; }
+                }
+            }
+        }
+
+        // ── Settings Dropdown Backdrop & Popover ──
+        if root.settings-open: TouchArea {
+            width: 100%;
+            height: 100%;
+            clicked => {
+                root.settings-open = false;
+                key-scope.focus();
+            }
+        }
+
+        if root.settings-open: Rectangle {
+            x: parent.width - self.width - 12px - 280px;
+            y: 44px;
+            width: 240px;
+            height: menu-col.preferred-height + 16px;
+            border-radius: max(6px, root.ui-radius);
+            border-width: 1px;
+            border-color: root.is-light ? #00000022 : #ffffff1e;
+            background: root.panel-bg;
+
+            TouchArea { /* absorb clicks inside menu */ }
+
+            menu-col := VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+
+                // Font size row
+                HorizontalLayout {
+                    height: 28px;
+                    padding-left: 8px;
+                    padding-right: 4px;
+                    spacing: 4px;
+
+                    Text {
+                        text: "Font size";
+                        color: root.text-fg.with-alpha(0.88);
+                        font-size: 11.5px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    GhostButton {
+                        text: "−";
+                        accent: root.accent;
+                        text-fg: root.text-fg;
+                        is-light: root.is-light;
+                        radius: max(3px, root.ui-radius - 2px);
+                        pad-x: 12px;
+                        clicked => { root.zoom-out(); }
+                    }
+
+                    Text {
+                        width: 34px;
+                        text: root.log-font-px + "px";
+                        color: root.text-fg;
+                        font-family: "monospace";
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    GhostButton {
+                        text: "+";
+                        accent: root.accent;
+                        text-fg: root.text-fg;
+                        is-light: root.is-light;
+                        radius: max(3px, root.ui-radius - 2px);
+                        pad-x: 12px;
+                        clicked => { root.zoom-in(); }
+                    }
+
+                    GhostButton {
+                        text: "Reset";
+                        accent: root.accent;
+                        text-fg: root.text-fg;
+                        is-light: root.is-light;
+                        radius: max(3px, root.ui-radius - 2px);
+                        pad-x: 10px;
+                        clicked => { root.zoom-reset(); }
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: root.is-light ? #00000012 : #ffffff10;
+                }
+
+                MenuToggle {
+                    label: "Show timestamps";
+                    checked: root.show-time;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: max(3px, root.ui-radius - 2px);
+                    toggled => {
+                        root.show-time = !root.show-time;
+                        if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+                    }
+                }
+
+                MenuToggle {
+                    label: "Show level badges";
+                    checked: root.show-level;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: max(3px, root.ui-radius - 2px);
+                    toggled => {
+                        root.show-level = !root.show-level;
+                        if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+                    }
+                }
+
+                MenuToggle {
+                    label: "Smooth scrolling";
+                    checked: root.smooth-enabled;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: max(3px, root.ui-radius - 2px);
+                    toggled => {
+                        root.smooth-enabled = !root.smooth-enabled;
+                        if (!root.smooth-enabled) { root.smooth-active = false; }
+                    }
+                }
+            }
+        }
+
+        // ── Upload confirmation popup ──
+        if root.confirm-upload: Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #000000aa;
+
+            TouchArea { clicked => { root.confirm-upload = false; } }
+
+            Rectangle {
+                width: 380px;
+                height: dialog.preferred-height;
+                border-radius: max(6px, root.ui-radius);
+                border-width: 1px;
+                border-color: root.is-light ? #00000022 : #ffffff1e;
+                background: root.panel-bg;
+
+                TouchArea { /* clicks inside don't close the popup */ }
+
+                dialog := VerticalLayout {
+                    padding: 16px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "Upload logs to mclo.gs?";
+                        color: root.text-fg;
+                        font-size: 14px;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: "Your logs will be put on the internet. Anyone with the link can read them, including your player name and other details in the log.";
+                        color: root.text-fg.with-alpha(0.8);
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 8px;
+
+                        GhostButton {
+                            text: "Cancel";
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: root.ui-radius;
+                            clicked => { root.confirm-upload = false; key-scope.focus(); }
+                        }
+                        GhostButton {
+                            text: "Upload";
+                            highlight: true;
+                            active: true;
+                            accent: root.accent;
+                            text-fg: root.text-fg;
+                            is-light: root.is-light;
+                            radius: root.ui-radius;
+                            clicked => {
+                                root.confirm-upload = false;
+                                root.upload-logs();
+                                key-scope.focus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

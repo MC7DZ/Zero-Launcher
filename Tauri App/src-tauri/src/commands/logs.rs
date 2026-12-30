@@ -286,6 +286,48 @@ pub fn open_log_window(
     title: String,
     accent: String,
 ) -> Result<(), String> {
-    crate::log_window::spawn(&state.instance_log_path(&version_id), &title, &accent)
-        .map_err(|e| format!("Could not open the log window: {e}"))
+    let (icon_hint, logs_dir) = {
+        let instances = state.instances.lock().unwrap_or_else(|e| e.into_inner());
+        instances
+            .iter()
+            .find(|i| i.version_id == version_id)
+            .map(|inst| {
+                let icon = if let Some(ref p) = inst.icon {
+                    let trimmed = p.trim();
+                    if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
+                        trimmed.to_string()
+                    } else {
+                        let dir_icon = std::path::Path::new(&inst.directory).join("icon.png");
+                        if dir_icon.exists() {
+                            dir_icon.to_string_lossy().to_string()
+                        } else {
+                            inst.loader.clone()
+                        }
+                    }
+                } else {
+                    let dir_icon = std::path::Path::new(&inst.directory).join("icon.png");
+                    if dir_icon.exists() {
+                        dir_icon.to_string_lossy().to_string()
+                    } else {
+                        inst.loader.clone()
+                    }
+                };
+                let inst_logs = std::path::Path::new(&inst.directory).join("logs");
+                let folder = if inst_logs.exists() {
+                    inst_logs.to_string_lossy().to_string()
+                } else {
+                    inst.directory.clone()
+                };
+                (icon, folder)
+            })
+            .unwrap_or_default()
+    };
+    crate::log_window::spawn(
+        &state.instance_log_path(&version_id),
+        &title,
+        &accent,
+        &icon_hint,
+        &logs_dir,
+    )
+    .map_err(|e| format!("Could not open the log window: {e}"))
 }
