@@ -184,21 +184,6 @@
     #startup-splash-screen[data-anim="Nothing"]{background:color-mix(in srgb, var(--sl-accent) 3%, #101114)}
 
 
-    /* ══ Background Style (Settings → Appearance) ═════════════════════
-       Same accent glows the app draws behind the UI, so the loading screen
-       matches. Sits under the animation layers; `data-bgstyle` is set by the
-       boot script. Positions/sizes mirror the canvas glows in app.js. */
-    .sl-bgstyle{position:absolute;inset:0;pointer-events:none;z-index:0;
-      background:radial-gradient(circle 54vmax at 18% -5%, color-mix(in srgb, var(--sl-accent) 18%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Midnight"] .sl-bgstyle{background:radial-gradient(circle 48vmax at 82% 105%, color-mix(in srgb, var(--sl-accent) 21%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Sunset"] .sl-bgstyle{background:
-      radial-gradient(circle 42vmax at 5% 15%, color-mix(in srgb, var(--sl-accent) 22%, transparent), transparent),
-      radial-gradient(circle 42vmax at 95% 85%, color-mix(in srgb, var(--sl-accent) 16%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Forest"] .sl-bgstyle{background:radial-gradient(circle 66vmax at 50% 100%, color-mix(in srgb, var(--sl-accent) 19%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Ocean"] .sl-bgstyle{background:radial-gradient(circle 78vmax at 50% -10%, color-mix(in srgb, var(--sl-accent) 18%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Accent Glow"] .sl-bgstyle{background:radial-gradient(circle 84vmax at 50% 40%, color-mix(in srgb, var(--sl-accent) 32%, transparent), transparent)}
-    #startup-splash-screen[data-bgstyle="Monochrome"] .sl-bgstyle,
-    #startup-splash-screen[data-bgstyle="Nothing"] .sl-bgstyle{background:none}
 
     /* Shared halo behind the logo (Starfield, Fireflies, Nothing). */
     #startup-splash-screen[data-anim="Starfield"] .sl-halo,
@@ -248,7 +233,7 @@
        particles that sway upward, fade, and link up with faint lines) on the
        same dark gradient with the accent glow in the top-left. ── */
     #startup-splash-screen[data-anim="Particles"]{
-      background:linear-gradient(to bottom, #121212, #0b0b0b)} /* accent glow now comes from .sl-bgstyle */
+      background:linear-gradient(to bottom, #121212, #0b0b0b)}
     .sl-L-dots canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
     #startup-splash-screen[data-anim="Particles"] .sl-logo{animation:sl-bob 3s cubic-bezier(.45,0,.55,1) infinite alternate}
 
@@ -296,8 +281,6 @@
   <!-- ═══ Startup Splash (renders instantly — styles are inline above) ═══ -->
   <div id="startup-splash-screen" data-tauri-drag-region>
     <div class="sl-drag" data-tauri-drag-region></div>
-    <!-- Mirrors the "Background Style" setting (Midnight / Sunset / Forest / Ocean / ...). -->
-    <div class="sl-bgstyle" aria-hidden="true"></div>
     <!-- One layer per background animation; only the one matching data-anim is shown. -->
     <div class="sl-layer sl-L-plate" aria-hidden="true">
       <div class="sl-grid" aria-hidden="true" data-tauri-drag-region></div>

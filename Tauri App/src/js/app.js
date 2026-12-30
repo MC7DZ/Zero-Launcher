@@ -3844,6 +3844,7 @@ async function toggleSlimArms() {
 // mc-heads only knows Mojang profiles, so Ely.by heads are cut from the
 // account's own Ely.by skin.
 const elybyHeadCache = new Map(); // username -> Promise<data URL>
+const elybyHeadUrls = new Map(); // last head drawn, to repaint without a blank frame
 const elybySkinCache = new Map(); // username -> Promise<{ data_url, model }>
 let skinPreviewRun = 0; // only the newest preview update may draw
 
@@ -3890,9 +3891,15 @@ function setAccountHead(img, account, size = 64) {
     img.src = `https://mc-heads.net/avatar/${encodeURIComponent(account.mc_uuid || account.username || 'MHF_Steve')}/${size}`;
     return;
   }
-  img.removeAttribute('src');
+  // Keep a picture on screen: use the last head for this account if there is one.
+  const known = elybyHeadUrls.get(account.username);
+  if (!known) img.removeAttribute('src');
+  else if (img.getAttribute('src') !== known) img.src = known;
   elybyHeadUrl(account.username)
-    .then((url) => { if (img.dataset.headFor === account.id) img.src = url; })
+    .then((url) => {
+      elybyHeadUrls.set(account.username, url);
+      if (img.dataset.headFor === account.id && img.getAttribute('src') !== url) img.src = url;
+    })
     .catch(() => { if (img.dataset.headFor === account.id) img.dispatchEvent(new Event('error')); });
 }
 
@@ -3901,7 +3908,10 @@ window.addEventListener('focus', async () => {
   const accounts = await api.getAccounts().catch(() => []);
   const active = accounts.find((a) => a.is_active);
   if (active?.account_type !== 'elyby') return;
-  await loadElybySkin(active.username, { fresh: true }).catch(() => {});
+  const before = await elybySkinCache.get(active.username)?.catch(() => null);
+  const after = await loadElybySkin(active.username, { fresh: true }).catch(() => null);
+  // Redraw only if the skin really changed, otherwise every alt-tab flickers.
+  if (!after || (before && before.data_url === after.data_url && before.model === after.model)) return;
   const header = document.getElementById('account-header-avatar-img');
   if (header && !shouldUseUnknownProfilePic(active)) setAccountHead(header, active, 32);
   updateSkinMiniPreview();
@@ -19358,7 +19368,7 @@ const CustomScrollbars = {
     '.discover-filter-body', '.discover-categories-box', '.log-viewer', '.dl-cards',
     '.hw-list', '.dl-files-list', '.apply-preset-mod-list', '.crash-body',
     '.crash-signature', '.crash-fix-mod-list', '.skin-viewer-sidebar',
-    '.dressing-room-section', '.settings-modal-sidebar', '.settings-search-results',
+    '.settings-modal-sidebar', '.settings-search-results',
     '.settings-modal-content', '.dropdown-list', '.custom-scroll',
   ].join(','),
 
@@ -21211,8 +21221,7 @@ function playUiReveal() {
 // via the tab buttons) so there's no click sound, no Discord presence update,
 // no memory trim and no tab-indicator movement.
 const TAB_PREWARM_ORDER = ['mods', 'discover', 'presets', 'instances'];
-const TAB_PREWARM_BUDGET_MS = 2000;   // hard cap for the whole pre-warm
-const TAB_PREWARM_STEP_MS = 1000;     // cap for one tab's data to render
+const TAB_PREWARM_DATA_MS = 600;      // cap for all the data, loaded in parallel
 let tabPrewarmRestore = null;         // set while a pre-warm is running
 let creatorPrewarmActive = false;     // true while the New Instance menu is being warmed
 
@@ -21241,11 +21250,9 @@ async function prewarmCreator() {
   creatorPrewarmActive = true;
   try {
     creatorApi.openCreatorSection();
-    await prewarmWaitFrames(450);   // entry animation + first paint
-    await prewarmWaitFrames();
+    await prewarmWaitFrames(200);   // first paint
     if (splashSkipRequested) return;
-    creatorApi.closeCreatorSection();
-    await new Promise(resolve => setTimeout(resolve, 420)); // exit animation
+    creatorApi.forceCloseCreatorSection(); // hidden by the splash, no exit animation needed
   } catch (e) {
     console.warn('[prewarm] new instance menu pre-warm failed (non-fatal):', e);
   } finally {
@@ -21278,52 +21285,56 @@ async function prewarmTabs(fastMode = false) {
   const restore = () => {
     if (restored) return;
     restored = true;
+    const room = document.getElementById('dressing-room-overlay');
+    if (room) { room.classList.remove('dr-open'); room.classList.add('hidden'); }
     showPage('instances');
     setPreview(true);
     try { CustomScrollbars.updateAll && CustomScrollbars.updateAll(); } catch (_) {}
   };
   tabPrewarmRestore = restore;
 
-  const stepTimeoutMs = fastMode ? Math.min(TAB_PREWARM_STEP_MS, 250) : TAB_PREWARM_STEP_MS;
-  const budgetMs = fastMode ? Math.min(TAB_PREWARM_BUDGET_MS, 700) : TAB_PREWARM_BUDGET_MS;
-  const started = performance.now();
   try {
+    showPage('mods');
+    setPreview(false);
+    if (typeof window.updateContentTypeAvailability === 'function') window.updateContentTypeAvailability();
+
+    const mods = async () => {
+      await loadModInstances();
+      if (['mod', 'resourcepack', 'shaderpack', 'screenshot', 'world'].includes(activeContentType)) {
+        await loadMods({ auto: false });
+      } else {
+        setContentType(activeContentType);
+      }
+    };
+    // All at once, so the wait is the slowest job instead of the sum of them.
+    const jobs = [
+      mods(),
+      initDiscoverTabIfNeeded(),
+      initPresetsTabIfNeeded(),
+      populateDressingRoomSkins(),
+      populateDressingRoomCapes(),
+    ].map((job) => Promise.resolve(job).catch(() => {}));
+    await prewarmWithTimeout(Promise.all(jobs), fastMode ? 250 : TAB_PREWARM_DATA_MS);
+    try { hideModsTabLoading(); } catch (_) {}
+
+    // Then paint each page once.
     for (const tab of TAB_PREWARM_ORDER) {
-      if (splashSkipRequested || performance.now() - started > budgetMs) break;
-      if (tab === 'instances') break; // handled by restore() below
-
+      if (splashSkipRequested || tab === 'instances') break;
       showPage(tab);
-      setPreview(false);
-
-      let work = null;
-      if (tab === 'mods') {
-        if (typeof window.updateContentTypeAvailability === 'function') window.updateContentTypeAvailability();
-        work = (async () => {
-          await loadModInstances();
-          if (['mod', 'resourcepack', 'shaderpack', 'screenshot', 'world'].includes(activeContentType)) {
-            await loadMods({ auto: false });
-          } else {
-            setContentType(activeContentType);
-          }
-        })();
-      } else if (tab === 'discover') {
-        work = initDiscoverTabIfNeeded();
-      } else if (tab === 'presets') {
-        work = initPresetsTabIfNeeded();
-      }
-
-      await prewarmWithTimeout(work, stepTimeoutMs);
-      if (tab === 'mods') {
-        // Loading overlay may have been armed by loadMods — make sure it's gone.
-        try { hideModsTabLoading(); } catch (_) {}
-        if (window.refreshContentTypeIndicator) { try { window.refreshContentTypeIndicator(true); } catch (_) {} }
-      }
-      if (tab === 'discover' && window.refreshDiscoverIndicators) {
-        try { window.refreshDiscoverIndicators(); } catch (_) {}
-      }
+      if (tab === 'mods') window.refreshContentTypeIndicator?.(true);
+      if (tab === 'discover') window.refreshDiscoverIndicators?.();
       refreshCardCullingIn(document.getElementById('tab-' + tab));
       if (!fastMode) await prewarmWaitFrames();
     }
+
+    // And the Dressing Room, behind the splash.
+    const room = document.getElementById('dressing-room-overlay');
+    if (room && !fastMode && !splashSkipRequested) {
+      room.classList.remove('hidden');
+      room.classList.add('dr-open');
+      await prewarmWaitFrames();
+    }
+
     // Land on Instances first, then warm the New Instance menu on top of it.
     restore();
     if (!fastMode) await prewarmCreator();

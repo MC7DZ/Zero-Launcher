@@ -1410,3 +1410,15 @@ html.no-ui-animations .dressing-room-panel .dressing-room-tabs::before { animati
 #dressing-room-overlay .dressing-room-modal { padding-top: 72px; }
 /* Leave the close button clear of the drag strip. */
 body:has(#dressing-room-overlay.dr-open) #custom-titlebar { right: 72px !important; width: auto !important; }
+
+/* Dressing Room: no visible scrollbars anywhere. Wheel and touch still scroll. */
+#dressing-room-overlay,
+#dressing-room-overlay * { scrollbar-width: none !important; }
+#dressing-room-overlay::-webkit-scrollbar,
+#dressing-room-overlay *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+
+/* While closing, drop the room's solid background and its canvas at once. The
+   animation has already moved back to the main canvas, so keeping them would
+   show a frozen frame until the panel is hidden. */
+#dressing-room-overlay.dressing-room-panel:not(.dr-open) { background: transparent; }
+#dressing-room-overlay:not(.dr-open) .dressing-room-fx { display: none; }
