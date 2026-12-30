@@ -942,7 +942,8 @@ function spawnToast(message, type, title, actions) {
   // Give toasts with an action button extra time so there's a real chance
   // to click it before the auto-dismiss timer fires.
   const baseMs = toastBaseDuration();
-  const duration = (actions && actions.length) ? Math.round(baseMs * 2.4)
+  // A crash notice stays for 10 minutes so it can't be missed.
+  const duration = title === 'Game Crashed' ? 600000 : (actions && actions.length) ? Math.round(baseMs * 2.4)
     : type === 'error' ? Math.round(baseMs * 1.6) : baseMs;
 
   const iconMap = { success: '\u2714', error: '\u2715', warning: '\u26A0', info: '\u2139' };
@@ -22534,8 +22535,11 @@ function initLaunchVerifyStatus() {
 function initCrashDialog() {
   if (!api.onGameCrashed) return;
   api.onGameCrashed((event) => {
+    invoke('take_pending_crash_report').catch(() => {}); // shown now, don't repeat it
     showCrashDialog(event.payload);
   });
+  // A crash from while the launcher was closed to tray.
+  invoke('take_pending_crash_report').then(showCrashDialog).catch(() => {});
 }
 
 function showCrashDialog(report) {

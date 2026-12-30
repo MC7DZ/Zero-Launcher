@@ -587,6 +587,7 @@ pub fn run() {
             commands::minecraft::count_advancements,
             commands::minecraft::get_instance_console_logs,
             commands::minecraft::kill_instance,
+            commands::crash_analysis::take_pending_crash_report,
             commands::minecraft::check_linux_zlib_conflict,
             commands::minecraft::install_linux_package,
             commands::minecraft::get_instance_disk_size,

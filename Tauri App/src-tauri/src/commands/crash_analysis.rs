@@ -24,6 +24,14 @@ pub struct CrashFix {
     pub url: Option<String>,
 }
 
+/// A crash that happened while the launcher had no window.
+pub static PENDING: std::sync::Mutex<Option<CrashReport>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+pub fn take_pending_crash_report() -> Option<CrashReport> {
+    PENDING.lock().ok().and_then(|mut pending| pending.take())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrashReport {
     pub version_id: String,

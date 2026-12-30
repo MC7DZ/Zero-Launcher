@@ -3011,7 +3011,7 @@ pub async fn launch_minecraft(
     tokio::spawn(async move {
         let status = child.wait().await;
         let exit_code = match &status {
-            Ok(s) => s.code(),
+            Ok(s) => s.code().or_else(|| fatal_signal(s)),
             Err(_) => None,
         };
         let msg = match status {
@@ -3070,6 +3070,13 @@ pub async fn launch_minecraft(
             exit_code,
             &log_lines,
         ) {
+            // With the window closed to tray nobody hears the event, so keep
+            // the report for the new window to collect when it starts.
+            if app_done.get_webview_window("main").is_none() {
+                if let Ok(mut pending) = crate::commands::crash_analysis::PENDING.lock() {
+                    *pending = Some(report.clone());
+                }
+            }
             let _ = app_done.emit("game-crashed", &report);
             true
         } else {
@@ -3087,6 +3094,23 @@ pub async fn launch_minecraft(
     });
 
     Ok(())
+}
+
+/// On Linux/macOS a segfault or abort has no exit code, only a signal. Report
+/// those as crashes (128 + signal). SIGKILL/SIGTERM are left out, because
+/// that is how the game is stopped on purpose.
+fn fatal_signal(status: &std::process::ExitStatus) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        // SIGILL, SIGABRT, SIGBUS (7 Linux, 10 macOS), SIGFPE, SIGSEGV
+        status.signal().filter(|s| [4, 6, 7, 8, 10, 11].contains(s)).map(|s| 128 + s)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = status;
+        None
+    }
 }
 
 /// Recognizes a vanilla/Forge/Fabric game-log line announcing that a
