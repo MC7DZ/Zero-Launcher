@@ -1,19 +1,11 @@
-# Rust
-/target
-src-tauri/target
-
-# Node
-node_modules
-dist
-
-# OS
+**/node_modules
+**/dist
+**/target
+.idea/
+*.log
+*.downloading
+*.part
+/Tauri App/src-tauri/Cargo.lock
 .DS_Store
 Thumbs.db
-
-# Secrets
-.env
-.env.*
-!.env.example
-
-# Changelog
-changelogs.txt
+/Tauri App/New Folder/

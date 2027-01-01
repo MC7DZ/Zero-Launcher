@@ -21,7 +21,6 @@ export function initDressingStage({ getStandee, getName }) {
   let viewer = null;
   let animation = 'Idle';
   let signature = '';
-  let shown = null; // the standee being mirrored
   let poll = null;
   let resizer = null;
   let drag = null;
@@ -99,13 +98,6 @@ export function initDressingStage({ getStandee, getName }) {
   const sync = () => {
     const source = getStandee();
     if (!viewer || !source?.playerObject?.skin.map) return;
-    // A rebuilt standee means the skin changed: rebuild this view as well.
-    if (shown && shown !== source) {
-      stop();
-      start();
-      return;
-    }
-    shown = source;
     const player = source.playerObject;
     const model = player.skin.modelType === 'slim' ? 'slim' : 'default';
     const hasCape = !!player.cape.map;
@@ -194,7 +186,6 @@ export function initDressingStage({ getStandee, getName }) {
     viewer.dispose();
     viewer.renderer.forceContextLoss();
     viewer = null;
-    shown = null;
     drag = null;
     view.replaceChildren();
     stage.classList.remove('ready');
