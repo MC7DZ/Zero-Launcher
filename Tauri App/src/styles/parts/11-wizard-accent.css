@@ -207,7 +207,6 @@ button:focus-visible, [tabindex]:focus-visible, input:focus-visible, select:focu
 
 /* Keep scrolling steady and let the compositor own the sliding indicator. */
 .tab-page { scroll-behavior: auto; }
-.tab-indicator { will-change: transform, width; }
 
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled):active, .mod-card:active, .instance-card:active,

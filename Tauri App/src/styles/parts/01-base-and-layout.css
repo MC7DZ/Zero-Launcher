@@ -638,90 +638,6 @@ body,
 .dropdown-add { display: flex; gap: 8px; }
 .dropdown-add .input-field { flex: 1; }
 
-/* ═══ Pill Tab Bar (In Top Header) ═══ */
-#tab-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-pill, 999px);
-  flex-shrink: 0;
-  /* Positioning context for the downloads dropdown (.dl-widget), which is
-     anchored absolutely so it drops down from underneath these pills
-     without affecting their layout. */
-  position: relative;
-}
-
-.pill-tab {
-  background: transparent;
-  border: 1px solid transparent;
-  color: rgba(255, 255, 255, 0.55);
-  font-family: var(--font);
-  font-weight: 600;
-  font-size: 13px;
-  padding: 6px 16px;
-  border-radius: var(--radius-pill, 999px);
-  cursor: pointer;
-  /* color fades instantly with the indicator; scale is the only transform */
-  transition: color 0.18s ease, transform var(--transition-fast);
-  will-change: transform;
-  position: relative;
-  z-index: 1; /* sit above the sliding indicator */
-}
-.pill-tab:hover {
-  color: rgba(255, 255, 255, 0.85);
-}
-.pill-tab.active {
-  color: #fff;
-  /* background is handled by .tab-indicator so we keep this transparent */
-  background: transparent;
-  border-color: transparent;
-}
-/* Kill the browser's default focus rectangle on click */
-.pill-tab {
-  outline: none;
-}
-.pill-tab:focus {
-  outline: none;
-}
-.pill-tab:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb, 16, 185, 129), 0.5);
-}
-.pill-tab:active {
-  /* no scale — keeps the click feeling snappy without a bounce */
-}
-
-/* ── Sliding pill indicator ──────────────────────────────────────────────────
-   A <div class="tab-indicator"> inside #tab-bar that glides beneath the active tab.
-   Smooth transform: translate3d() + scaleX() or width transition.            */
-.tab-indicator {
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 0;
-  width: 0;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: var(--radius-pill, 999px);
-  z-index: 0;
-  pointer-events: none;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.2, 1),
-              width 0.28s cubic-bezier(0.2, 0.9, 0.2, 1),
-              opacity 0.2s ease;
-  opacity: 0;
-  transform: translate3d(0, 0, 0);
-  will-change: transform, width;
-}
-.tab-indicator.ready {
-  opacity: 1;
-}
-
 /* ═══ Tab Content ═══ */
 #tab-content {
   flex: 1;
@@ -786,10 +702,6 @@ body.creator-active #bg-container {
 /* ═══ Simple & Lightweight Transparent Mode ═══ */
 .transparent-ui #top-bar {
   background: rgba(27, 27, 27, var(--ui-bar-a, 0.8)) !important;
-}
-
-.transparent-ui #tab-bar {
-  background: rgba(15, 15, 15, 0.6) !important;
 }
 
 .transparent-ui .glass-card,

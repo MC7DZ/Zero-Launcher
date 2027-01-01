@@ -3055,14 +3055,20 @@ pub async fn launch_minecraft(
             .map(|entries| entries.iter().map(|e| e.message.clone()).collect())
             .unwrap_or_default();
 
-        let crashed = if let Some(report) = crate::commands::crash_analysis::analyze(
-            &vid_done,
-            &name_done,
-            &game_dir_done,
-            &loader_done,
-            exit_code,
-            &log_lines,
-        ) {
+        let report = if take_stopped_by_user(child_pid) {
+            None
+        } else {
+            crate::commands::crash_analysis::analyze(
+                &vid_done,
+                &name_done,
+                &game_dir_done,
+                &loader_done,
+                exit_code,
+                &log_lines,
+            )
+        };
+
+        let crashed = if let Some(report) = report {
             // With the window closed to tray nobody hears the event, so keep
             // the report for the new window to collect when it starts.
             if app_done.get_webview_window("main").is_none() {
@@ -3087,6 +3093,22 @@ pub async fn launch_minecraft(
     });
 
     Ok(())
+}
+
+/// Processes the user stopped with the Stop button, so their exit is not
+/// reported as a crash (`taskkill /F` gives a non-zero exit code on Windows).
+static STOPPED_BY_USER: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+/// True if this pid was stopped by the user. Forgets the pid afterwards.
+fn take_stopped_by_user(pid: Option<u32>) -> bool {
+    let mut stopped = STOPPED_BY_USER.lock().unwrap_or_else(|e| e.into_inner());
+    match stopped.iter().position(|p| Some(*p) == pid) {
+        Some(i) => {
+            stopped.swap_remove(i);
+            true
+        }
+        None => false,
+    }
 }
 
 /// On Linux/macOS a segfault or abort has no exit code, only a signal. Report
@@ -3428,6 +3450,9 @@ pub async fn kill_instance(
         }
     };
 
+    // Recorded before killing, because the exit can be seen immediately.
+    STOPPED_BY_USER.lock().unwrap_or_else(|e| e.into_inner()).push(pid);
+
     #[cfg(target_os = "windows")]
     let kill_result = {
         use std::os::windows::process::CommandExt;
@@ -3456,10 +3481,14 @@ pub async fn kill_instance(
             Ok(())
         }
         Ok(output) => {
+            take_stopped_by_user(Some(pid));
             let stderr = String::from_utf8_lossy(&output.stderr).to_string();
             Err(format!("Failed to kill process: {}", stderr.trim()))
         }
-        Err(e) => Err(format!("Failed to run kill command: {e}")),
+        Err(e) => {
+            take_stopped_by_user(Some(pid));
+            Err(format!("Failed to run kill command: {e}"))
+        }
     }
 }
 

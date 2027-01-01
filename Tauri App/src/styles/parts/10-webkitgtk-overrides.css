@@ -153,16 +153,6 @@ html.no-ui-animations .dressing-room-modal {
    Subtle, standard hover states: a soft background on inactive tabs and a
    lifted look on the settings button. The active tab keeps its sliding
    indicator, so it isn't given a hover background. */
-.pill-tab {
-  transition: color 0.18s ease, background-color 0.18s ease, transform var(--transition-fast);
-}
-.pill-tab:not(.active):hover {
-  color: #fff;
-  background-color: rgba(var(--overlay-rgb), 0.08);
-}
-.pill-tab:not(.active):active {
-  background-color: rgba(var(--overlay-rgb), 0.12);
-}
 
 .header-icon-btn {
   transition: background-color var(--transition), color var(--transition),

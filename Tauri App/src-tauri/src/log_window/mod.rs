@@ -150,6 +150,12 @@ fn settings_path() -> PathBuf {
     crate::boot_appearance::data_dir().join("settings.json")
 }
 
+/// The log window's own preference. It's a marker file rather than a launcher
+/// setting, so this separate process never rewrites settings.json.
+fn colorful_off_path() -> PathBuf {
+    crate::boot_appearance::data_dir().join("log-colors-off")
+}
+
 fn load_launcher_settings() -> LauncherSettings {
     std::fs::read_to_string(settings_path())
         .ok()
@@ -179,6 +185,7 @@ fn apply_launcher_settings(window: &LogWindow, fallback_accent: &str) {
         _ => 6.0,
     };
     window.set_ui_radius(radius_px);
+    window.set_colorful(!colorful_off_path().exists());
 
     let font = s.font_family.trim();
     if !font.is_empty() {
@@ -265,6 +272,30 @@ fn split_highlight(chunk: &str, needle: &str, needle_is_ascii: bool) -> (SharedS
     }
 }
 
+/// What a line is about, for colorful mode. Game output often arrives as INFO
+/// with the real level inside the message, so the text is checked too.
+/// 0 plain, 1 error, 2 warning, 3 stack trace, 4 success, 5 loading, 6 chat.
+fn tone_of(e: &Entry) -> i32 {
+    let m = e.message.as_str();
+    let has = |words: &[&str]| words.iter().any(|w| m.contains(w));
+    // Chat comes first, so a player typing "ERROR" isn't painted as one.
+    if has(&["[CHAT]"]) {
+        6
+    } else if m.trim_start().starts_with("at ") || has(&["Caused by:"]) {
+        3
+    } else if e.level == "ERROR" && !has(&["/INFO]", "/WARN]"]) || has(&["/ERROR]", "/FATAL]", "Exception"]) {
+        1
+    } else if e.level == "WARN" || has(&["/WARN]"]) {
+        2
+    } else if has(&["Done (", "uccessfully", "Setting user:", "joined the game"]) {
+        4
+    } else if has(&["Loading ", "mixin", "Mixin", "Reloading", "Preparing "]) {
+        5
+    } else {
+        0
+    }
+}
+
 /// Split `msg` into fixed-width visual chunks (preferring whitespace boundaries)
 /// so Slint's `ListView` can keep a uniform row height and scroll at 60+ fps.
 #[allow(clippy::too_many_arguments)]
@@ -280,6 +311,7 @@ fn push_wrapped_rows(
 ) {
     let msg = e.message.as_str();
     let idx = entry_idx as i32;
+    let tone = tone_of(e);
     if !wrap || msg.len() <= cols {
         let (pre, hit, post) = split_highlight(msg, needle, needle_is_ascii);
         out.push(Row {
@@ -290,6 +322,7 @@ fn push_wrapped_rows(
             post,
             is_cont: false,
             entry_idx: idx,
+            tone,
             selected,
         });
         return;
@@ -312,6 +345,7 @@ fn push_wrapped_rows(
                 post,
                 is_cont,
                 entry_idx: idx,
+                tone,
                 selected,
             });
             break;
@@ -341,6 +375,7 @@ fn push_wrapped_rows(
             post,
             is_cont,
             entry_idx: idx,
+            tone,
             selected,
         });
         rest = rest[cut..].trim_start();
@@ -567,6 +602,15 @@ pub fn run(
     show(&window, &mut log.borrow_mut(), &model, 0);
 
     let feedback_timer = Rc::new(slint::Timer::default());
+
+    window.on_colorful_changed(|on| {
+        // Best effort: if this fails, the choice just isn't remembered.
+        let _ = if on {
+            std::fs::remove_file(colorful_off_path())
+        } else {
+            std::fs::write(colorful_off_path(), "")
+        };
+    });
 
     let (weak, l, m) = (window.as_weak(), log.clone(), model.clone());
     window.on_filter_changed(move || {

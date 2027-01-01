@@ -1,0 +1,625 @@
+/* Discover controls: translucent, tinted by the accent color.
+   Loaded last so it wins over the solid colors in 05-discover.css. */
+#tab-discover {
+  --glass-bg: color-mix(in srgb, var(--accent) 7%, rgba(14, 14, 18, 0.45));
+  --glass-border: color-mix(in srgb, var(--accent) 22%, transparent);
+  --glass-hover: color-mix(in srgb, var(--accent) 16%, rgba(14, 14, 18, 0.45));
+  --glass-active: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+
+#tab-discover .discover-source-toggle,
+#tab-discover .discover-type-toggle,
+#tab-discover .discover-search-box,
+#tab-discover .discover-categories-box,
+#tab-discover .discover-loader-pill:not(.active),
+#tab-discover .discover-filter-field select.input-field,
+#tab-discover .discover-card-footer select.input-field,
+#tab-discover .discover-pagination .btn-sm,
+#tab-discover .discover-reset-btn,
+#tab-discover .discover-search-status:not([data-state="error"]) {
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+}
+
+/* Selected platform and content type: brand-colored glass.
+   --brand is Modrinth green by default, orange for CurseForge. */
+#tab-discover .discover-source-indicator,
+#tab-discover .discover-type-indicator {
+  --brand: #00c46a;
+  --brand-lit: #5cf2ae;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 45%),
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--brand) 60%, transparent),
+      color-mix(in srgb, var(--brand) 24%, transparent) 60%,
+      color-mix(in srgb, var(--accent) 26%, transparent)) !important;
+  border: 1px solid color-mix(in srgb, var(--brand-lit) 55%, transparent) !important;
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--brand) 35%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -8px 14px color-mix(in srgb, var(--brand) 22%, transparent) !important;
+}
+#tab-discover .discover-source-indicator.platform-curseforge,
+#tab-discover .discover-type-indicator.platform-curseforge {
+  --brand: #eb622b;
+  --brand-lit: #ffa574;
+}
+#tab-discover .discover-source-indicator::before,
+#tab-discover .discover-type-indicator::before { display: none; }
+
+#tab-discover .discover-pagination .btn-sm:not(:disabled):hover,
+#tab-discover .discover-reset-btn:hover,
+#tab-discover .discover-filter-field select.input-field:hover,
+#tab-discover .discover-card-footer select.input-field:hover {
+  background: var(--glass-hover) !important;
+}
+
+#tab-discover .discover-search-box:focus-within,
+#tab-discover select.input-field:focus {
+  border-color: var(--accent) !important;
+}
+
+/* Results badge follows the platform color */
+#tab-discover .discover-search-status[data-state="done"],
+#tab-discover .discover-search-status[data-state="searching"] {
+  background: color-mix(in srgb, var(--status-accent) 16%, transparent) !important;
+  border-color: color-mix(in srgb, var(--status-accent) 45%, transparent) !important;
+}
+
+/* Header and footer strips */
+#tab-discover .discover-content-header,
+#tab-discover .discover-filter-header,
+#tab-discover .discover-filter-footer {
+  background: color-mix(in srgb, var(--accent) 4%, transparent) !important;
+  border-color: var(--glass-border) !important;
+}
+
+/* Keep the open dropdown list solid so it stays readable */
+#tab-discover select.input-field option { background: var(--bg-darker); }
+
+/* Reset Filters: drop the strip behind it so there is only one box */
+#tab-discover .discover-filter-footer {
+  background: transparent !important;
+  border-top: none !important;
+  padding: 10px 14px 14px;
+}
+#tab-discover .discover-reset-btn { color: var(--text); }
+
+/* Download / Install: brand-colored glass */
+#tab-discover .discover-download-btn:not(:disabled),
+#discover-project-overlay .discover-download-btn:not(:disabled) {
+  --brand: #00c46a;
+  --brand-lit: #5cf2ae;
+  color: #fff !important;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--brand) 70%, transparent),
+    color-mix(in srgb, var(--brand) 40%, transparent)) !important;
+  border: 1px solid color-mix(in srgb, var(--brand-lit) 55%, transparent) !important;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--brand) 30%, transparent),
+              inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+#tab-discover .discover-download-btn.platform-curseforge:not(:disabled),
+#discover-project-overlay .discover-download-btn.platform-curseforge:not(:disabled) {
+  --brand: #eb622b;
+  --brand-lit: #ffa574;
+}
+#tab-discover .discover-download-btn:not(:disabled):hover,
+#discover-project-overlay .discover-download-btn:not(:disabled):hover {
+  filter: brightness(1.15);
+}
+#tab-discover .discover-download-btn:disabled {
+  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent) !important;
+  color: var(--text-muted) !important;
+  opacity: 1;
+}
+
+/* Project cards */
+#tab-discover .discover-card:not(.is-unloaded) {
+  background: color-mix(in srgb, var(--accent) 6%, rgba(16, 16, 20, 0.6)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  border-radius: calc(14px * var(--rk, 1));
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#tab-discover .discover-card:not(.is-unloaded):hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent) !important;
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 25%, transparent) !important;
+}
+/* Banner fades into the card instead of ending on a hard line */
+#tab-discover .discover-card-banner-area {
+  border-bottom: none;
+  -webkit-mask-image: linear-gradient(#000 78%, transparent);
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+#tab-discover .discover-card-icon {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+#tab-discover .discover-card-tag { border-radius: 999px; }
+
+/* Loading skeletons: same shape and tint as the real cards */
+#tab-discover .discover-skeleton {
+  background: color-mix(in srgb, var(--accent) 6%, rgba(16, 16, 20, 0.6)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent) !important;
+  border-radius: calc(14px * var(--rk, 1));
+  overflow: hidden;
+}
+#tab-discover .discover-skeleton-banner {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--accent) 14%, transparent), transparent) !important;
+  border: none !important;
+}
+.discover-skeleton-icon,
+.discover-skeleton-line,
+.discover-skeleton-stat-chip,
+.discover-skeleton-tag-chip,
+.discover-skeleton-input,
+.discover-skeleton-btn {
+  background: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+#tab-discover .discover-skeleton-tag-chip { border-radius: 999px; }
+
+/* Installed mod descriptions: two whole lines with "…", no half-cut third line */
+.mod-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* ── Manage tab ── */
+#tab-mods {
+  --glass-bg: color-mix(in srgb, var(--accent) 7%, rgba(14, 14, 18, 0.45));
+  --glass-border: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+#tab-mods .mods-top-panel,
+#tab-mods .mods-type-island,
+#tab-mods .mods-content-island {
+  background: color-mix(in srgb, var(--accent) 3%, rgba(16, 16, 20, 0.45)) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: calc(16px * var(--rk, 1));
+}
+
+/* Search and toolbar buttons */
+#tab-mods .mods-search-box,
+#tab-mods .mods-top-panel .btn-pill:not(.btn-accent) {
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+}
+#tab-mods .mods-search-box { height: 38px; border-radius: calc(10px * var(--rk, 1)); }
+#tab-mods .mods-search-box:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+#tab-mods .mods-top-panel .btn-pill:not(.btn-accent):not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent) !important;
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent) !important;
+}
+#tab-mods .mods-actions-group { background: transparent; border: none; }
+
+/* Content type panel */
+#tab-mods .mods-type-header { background: transparent !important; border: none !important; }
+#tab-mods .mods-type-body { padding: 4px 10px 12px; gap: 6px; }
+#tab-mods .content-type-segment {
+  min-height: 48px;
+  padding: 7px 8px;
+  border-radius: calc(12px * var(--rk, 1));
+  text-align: left;
+}
+#tab-mods .content-type-segment:not(.active):hover {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+}
+#tab-mods .content-type-icon-wrap {
+  border-radius: calc(9px * var(--rk, 1));
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: color-mix(in srgb, var(--accent) 75%, var(--text-muted));
+}
+#tab-mods .content-type-segment.active .content-type-icon-wrap {
+  background: var(--accent);
+  color: #121214;
+  box-shadow: 0 0 12px var(--accent-glow);
+}
+#tab-mods .content-type-indicator {
+  border-radius: calc(12px * var(--rk, 1));
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--accent) 30%, transparent),
+    color-mix(in srgb, var(--accent) 7%, transparent)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent) !important;
+  box-shadow: inset 3px 0 0 var(--accent) !important;
+}
+
+/* Installed cards, matching Discover */
+#tab-mods .mod-card {
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: calc(14px * var(--rk, 1));
+}
+#tab-mods .mod-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent) !important;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+
+/* ── Flat style: no glows or gradients ── */
+#tab-mods .content-type-indicator {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: calc(8px * var(--rk, 1));
+}
+#tab-mods .mods-type-body { gap: 2px; padding: 4px 8px 10px; }
+#tab-mods .content-type-segment {
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: calc(8px * var(--rk, 1));
+  cursor: pointer;
+  transition: none;
+}
+#tab-mods .content-type-segment.active { pointer-events: auto; cursor: default; }
+#tab-mods .content-type-segment .content-type-icon-wrap {
+  width: 24px;
+  height: 24px;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none;
+  transform: none;
+}
+#tab-mods .content-type-segment.active .content-type-icon-wrap {
+  background: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+#tab-mods .content-type-segment:not(.active):not(.is-disabled):hover {
+  background: rgba(255, 255, 255, 0.09) !important;
+  color: var(--text);
+}
+#tab-mods .content-type-segment:not(.active):not(.is-disabled):hover .content-type-icon-wrap {
+  color: var(--text);
+}
+
+/* Update All stays green */
+#tab-mods .mods-top-panel #btn-update-all.btn-pill {
+  background: rgba(34, 197, 94, 0.14) !important;
+  border: 1px solid rgba(34, 197, 94, 0.4) !important;
+  color: #4ade80 !important;
+}
+#tab-mods .mods-top-panel #btn-update-all.btn-pill:not(:disabled):hover {
+  background: #16a34a !important;
+  color: #fff !important;
+}
+
+/* Selection bar */
+#tab-mods .mods-selection-bar {
+  background: color-mix(in srgb, var(--accent) 5%, rgba(20, 20, 23, 0.94));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: calc(10px * var(--rk, 1));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  gap: 4px;
+  padding: 5px;
+}
+#tab-mods .mods-selection-bar .btn-pill {
+  height: 30px;
+  border: none;
+  box-shadow: none;
+  border-radius: calc(6px * var(--rk, 1));
+}
+#tab-mods .mods-selection-bar #btn-clear-selection { background: transparent; }
+#tab-mods .mods-selection-bar #btn-clear-selection:hover { background: rgba(255, 255, 255, 0.09); }
+#tab-mods .mods-selection-bar #btn-delete-selected-mods { background: rgba(220, 38, 38, 0.18); color: #f87171; }
+#tab-mods .mods-selection-bar #btn-delete-selected-mods:hover { background: #dc2626; color: #fff; }
+
+/* Right-click menu */
+#custom-context-menu {
+  min-width: 200px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--accent) 5%, rgba(20, 20, 23, 0.96)) !important;
+  border-radius: calc(8px * var(--rk, 1));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  animation: none;
+}
+#custom-context-menu .ctx-item {
+  padding: 6px 8px;
+  border-radius: calc(5px * var(--rk, 1));
+  animation: none;
+}
+#custom-context-menu .ctx-icon {
+  flex-basis: 18px;
+  height: 18px;
+  background: transparent !important;
+  opacity: 0.85;
+}
+#custom-context-menu .ctx-item:is(:hover, :focus-visible) .ctx-icon,
+#custom-context-menu .ctx-item:is(:hover, :focus-visible) .ctx-label { transform: none; }
+
+/* ── Worlds & Servers cards ── */
+#tab-mods .world-card,
+#tab-mods .server-card {
+  flex-wrap: wrap;
+  align-content: space-between;
+  row-gap: 12px;
+  padding: 12px !important;
+  min-height: 0;
+  background: var(--glass-bg) !important;
+  border: 1px solid var(--glass-border) !important;
+  border-radius: calc(12px * var(--rk, 1));
+  transform: none;
+  box-shadow: none !important;
+}
+#tab-mods .world-card:hover,
+#tab-mods .server-card:hover {
+  transform: none;
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent) !important;
+}
+#tab-mods .world-card.selected { border-color: var(--accent) !important; }
+
+#tab-mods .world-card .world-icon,
+#tab-mods .server-card .server-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: calc(8px * var(--rk, 1));
+  background: rgba(0, 0, 0, 0.3);
+}
+#tab-mods .server-card .server-icon img { image-rendering: pixelated; }
+#tab-mods .server-card .server-name { max-width: 100%; }
+#tab-mods .server-card .server-header { justify-content: space-between; }
+
+/* Server message in a darker strip, like the in-game list */
+#tab-mods .server-card .server-motd {
+  margin-top: 8px;
+  padding: 0 8px;
+  min-height: 2.8em;
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: calc(6px * var(--rk, 1));
+}
+
+/* Action row across the bottom */
+#tab-mods .world-actions,
+#tab-mods .server-actions {
+  position: static;
+  transform: none;
+  flex-basis: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+  gap: 6px;
+}
+#tab-mods .world-actions button,
+#tab-mods .server-actions button {
+  height: 30px;
+  min-width: 32px;
+  border: none;
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: none;
+}
+#tab-mods .world-actions button:hover,
+#tab-mods .server-actions button:hover { background: rgba(255, 255, 255, 0.15); }
+#tab-mods .world-actions .btn-play-world,
+#tab-mods .server-actions .btn-play-server {
+  min-width: 96px;
+  margin-right: auto;
+  background: var(--accent);
+  color: #121214;
+}
+#tab-mods .world-actions .btn-play-world:hover,
+#tab-mods .server-actions .btn-play-server:hover {
+  background: var(--accent);
+  color: #121214;
+  filter: brightness(1.12);
+}
+#tab-mods .world-actions .btn-delete-world:hover,
+#tab-mods .server-actions .btn-delete-server:hover { background: #dc2626; color: #fff; }
+
+/* ── Instances page ── */
+#tab-instances .instance-sidebar,
+#tab-instances .hero-island,
+#tab-instances .skin-mini-preview-wrap::before {
+  background: color-mix(in srgb, var(--accent) 4%, rgba(16, 16, 20, 0.5)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  border-radius: calc(12px * var(--rk, 1));
+  box-shadow: none !important;
+}
+#tab-instances .hero-stat,
+#tab-instances .playtime-stat-row {
+  background: rgba(255, 255, 255, 0.04);
+  border: none;
+  border-radius: calc(8px * var(--rk, 1));
+  box-shadow: none;
+}
+#tab-instances .hero-stat-icon,
+#tab-instances .playtime-stat-icon { background: transparent; }
+#tab-instances .playtime-range-buttons {
+  border: none;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: calc(8px * var(--rk, 1));
+}
+#tab-instances .btn-accent,
+#tab-instances .btn-play {
+  border-radius: calc(8px * var(--rk, 1));
+  box-shadow: none;
+}
+#tab-instances .instance-card { border-radius: calc(8px * var(--rk, 1)); }
+#tab-instances .instance-card.selected {
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border-color: transparent;
+}
+
+/* Cut-off text: the hidden hover buttons were taking up the name's space */
+#tab-instances .instance-card:not(:hover):not(:focus-within) .inst-actions {
+  position: absolute;
+  right: 8px;
+  opacity: 0;
+  pointer-events: none;
+}
+#tab-instances .playtime-stat-row-label { white-space: normal; line-height: 1.25; }
+#tab-instances #playtime-chart { overflow: visible; }
+
+/* Right-click menu: also beat the transparent-UI override, which kept the old color */
+#custom-context-menu#custom-context-menu,
+.transparent-ui #custom-context-menu#custom-context-menu {
+  background: color-mix(in srgb, var(--accent) 8%, rgba(18, 18, 22, 0.9)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent) !important;
+  border-radius: calc(10px * var(--rk, 1));
+}
+#custom-context-menu .ctx-item:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+#custom-context-menu .ctx-danger:is(:hover, :focus-visible) { background: #dc2626; }
+#custom-context-menu .ctx-divider { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+
+/* ── Account buttons ── */
+#tab-instances .account-button-under-preview:not(.account-button-needs-reauth) {
+  background: color-mix(in srgb, var(--accent) 7%, rgba(16, 16, 20, 0.55));
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: none;
+}
+#tab-instances .account-button-under-preview:not(.account-button-needs-reauth):hover {
+  background: color-mix(in srgb, var(--accent) 16%, rgba(16, 16, 20, 0.55));
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#tab-instances .account-button-under-preview {
+  height: 44px;
+  border-radius: calc(10px * var(--rk, 1));
+}
+#tab-instances .skin-settings-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  justify-content: center;
+}
+
+/* 3D heads: no box behind them, and smooth cube edges */
+.account-avatar:has(img:not(.hidden)) { background: transparent; }
+.account-avatar img {
+  object-fit: contain;
+  image-rendering: auto !important;
+}
+#tab-instances .account-avatar-header { width: 30px; height: 30px; }
+
+/* Frame around the account buttons: same background as the 3D skin panel */
+#tab-instances .player-card {
+  background: color-mix(in srgb, var(--accent) 4%, rgba(16, 16, 20, 0.5)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent) !important;
+  border-radius: calc(12px * var(--rk, 1));
+  box-shadow: none !important;
+}
+
+/* 3D head: no tile behind it, a little bigger, with a soft shadow */
+#account-header-avatar {
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 0;
+  overflow: visible;
+}
+#account-header-avatar:not(:has(.account-avatar-fallback-mc)),
+#account-header-avatar-img { background: transparent !important; box-shadow: none !important; }
+#account-header-avatar-img {
+  border-radius: 0;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.45));
+  transition: transform 0.15s ease;
+}
+#account-btn:hover #account-header-avatar-img { transform: translateY(-1px) scale(1.07); }
+.am-list .account-avatar:not(:has(.account-avatar-fallback-mc)) { background: transparent !important; }
+
+/* ── Account row: no boxes, head further left ── */
+#tab-instances .player-card,
+#tab-instances #account-btn:not(.account-button-needs-reauth),
+#tab-instances .skin-settings-btn {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+#tab-instances #account-btn:not(.account-button-needs-reauth):hover,
+#tab-instances .skin-settings-btn:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent) !important;
+}
+#tab-instances #account-btn { padding-left: 2px; }
+
+/* ── Play and New Instance: tinted instead of solid bright ── */
+#tab-instances #btn-new-instance,
+#tab-instances #btn-play:not(.is-running) {
+  background: color-mix(in srgb, var(--accent) 18%, rgba(16, 16, 20, 0.6));
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  color: color-mix(in srgb, var(--accent) 80%, #fff);
+  border-radius: calc(10px * var(--rk, 1));
+  box-shadow: none;
+  text-shadow: none;
+}
+#tab-instances #btn-new-instance:hover,
+#tab-instances #btn-play:not(.is-running):not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 32%, rgba(16, 16, 20, 0.6));
+  border-color: var(--accent);
+  color: #fff;
+  filter: none;
+  box-shadow: none;
+}
+
+/* ── Instance logos: no tile, larger ── */
+#tab-instances .instance-card .inst-icon,
+#tab-instances #detail-icon {
+  background: transparent;
+  border: none;
+}
+#tab-instances .instance-card .inst-icon { width: 38px; height: 38px; }
+#tab-instances #detail-icon { width: 52px; height: 52px; }
+#tab-instances .instance-card .inst-icon img,
+#tab-instances #detail-icon img { padding: 3px; }
+
+/* ── Instance info, global stats, changelog and account: one shared look ── */
+#tab-instances .hero-stat,
+#tab-instances #btn-open-changelogs,
+#tab-instances #account-btn:not(.account-button-needs-reauth),
+#tab-instances .skin-settings-btn {
+  background: transparent !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border-radius: var(--radius-sm) !important;
+  box-shadow: none !important;
+  transform: none;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+/* Global stats read as one list with dividers, not four boxes */
+#tab-instances .playtime-stats-list {
+  gap: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+#tab-instances .playtime-stat-row {
+  background: transparent;
+  border-radius: 0;
+  transition: background 0.12s ease;
+}
+#tab-instances .playtime-stat-row + .playtime-stat-row {
+  border-top: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+}
+#tab-instances .playtime-stat-row-value { white-space: nowrap; font-size: 13px; }
+
+/* Shared hover: accent tint, accent edge, no movement */
+#tab-instances .hero-stat:hover,
+#tab-instances .playtime-stat-row:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+}
+#tab-instances .hero-stat:hover,
+#tab-instances #btn-open-changelogs:hover,
+#tab-instances #account-btn:not(.account-button-needs-reauth):hover,
+#tab-instances .skin-settings-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent) !important;
+}
+#tab-instances #btn-open-changelogs:hover,
+#tab-instances #account-btn:not(.account-button-needs-reauth):hover,
+#tab-instances .skin-settings-btn:hover {
+  background: color-mix(in srgb, var(--accent) 10%, transparent) !important;
+}
+#account-btn:hover #account-header-avatar-img { transform: none; }
+
+/* ── Account row: full panel width ── */
+#tab-instances .player-card { padding: 0 !important; border: none !important; }
+#tab-instances .account-row-under-preview { gap: 6px; }
+#tab-instances #account-btn { flex: 1 1 auto; padding: 0 12px 0 8px; gap: 10px; }
+#tab-instances #account-name { flex: 1; text-align: left; font-size: 14px; }
+#tab-instances .skin-settings-btn { flex: 0 0 38px; width: 38px; padding: 0; }
+
+/* Same surface as the launcher's panels */
+#tab-instances #account-btn:not(.account-button-needs-reauth),
+#tab-instances .skin-settings-btn {
+  background: color-mix(in srgb, var(--accent) 4%, rgba(16, 16, 20, 0.5)) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent) !important;
+  border-radius: var(--radius-sm) !important;
+}
+

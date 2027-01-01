@@ -1247,20 +1247,75 @@ function initTabs() {
   const tabBar = document.getElementById('tab-bar');
   const indicator = document.createElement('div');
   indicator.className = 'tab-indicator';
-  if (tabBar) tabBar.prepend(indicator);
+  indicator.setAttribute('aria-hidden', 'true');
+  const inks = Array.from(document.querySelectorAll('#tab-bar .pill-tab')).map(btn => {
+    const ink = document.createElement('span');
+    ink.className = 'tab-ink';
+    ink.textContent = btn.textContent.trim();
+    indicator.appendChild(ink);
+    return [btn, ink];
+  });
+  if (tabBar) tabBar.appendChild(indicator);
 
-  function updateIndicator(btn) {
-    if (!btn || !tabBar) return;
-    const barRect = tabBar.getBoundingClientRect();
-    const btnRect = btn.getBoundingClientRect();
-    const x = btnRect.left - barRect.left;
-    const w = btnRect.width;
-    if (w > 0) {
-      indicator.style.transform = `translate3d(${Math.round(x)}px, 0, 0)`;
-      indicator.style.width = `${Math.round(w)}px`;
-      if (!indicator.classList.contains('ready')) {
-        indicator.classList.add('ready');
+  // Each edge of the pill has its own spring. The edge facing the direction of
+  // travel is stiffer, so the pill stretches out and then gathers itself up.
+  const left = { pos: 0, vel: 0, to: 0, k: 0, c: 0 };
+  const right = { pos: 0, vel: 0, to: 0, k: 0, c: 0 };
+  const LEAD = [560, 40];
+  const TRAIL = [280, 30];
+  let frame = 0;
+  let lastTime = 0;
+
+  function paintPill() {
+    const l = Math.max(1, left.pos);
+    const r = Math.max(1, indicator.offsetWidth - right.pos);
+    indicator.style.clipPath = `inset(4px ${r}px 4px ${l}px round calc(var(--rk, 1) * 26px))`;
+  }
+
+  function stepPill(now) {
+    // Small fixed substeps keep the spring stable if a frame is slow.
+    let dt = Math.min(0.064, (now - lastTime) / 1000);
+    lastTime = now;
+    while (dt > 0) {
+      const h = Math.min(dt, 0.004);
+      for (const e of [left, right]) {
+        e.vel += (e.k * (e.to - e.pos) - e.c * e.vel) * h;
+        e.pos += e.vel * h;
       }
+      dt -= h;
+    }
+    const settled = [left, right].every(e => Math.abs(e.to - e.pos) < 0.2 && Math.abs(e.vel) < 5);
+    if (settled) for (const e of [left, right]) { e.pos = e.to; e.vel = 0; }
+    paintPill();
+    frame = settled ? 0 : requestAnimationFrame(stepPill);
+  }
+
+  function updateIndicator(btn, snap = false) {
+    if (!btn || !tabBar || !btn.offsetWidth) return;
+    for (const [tab, ink] of inks) {
+      Object.assign(ink.style, {
+        left: `${tab.offsetLeft}px`, top: `${tab.offsetTop}px`,
+        width: `${tab.offsetWidth}px`, height: `${tab.offsetHeight}px`,
+      });
+    }
+    const forward = btn.offsetLeft > left.to;
+    left.to = btn.offsetLeft;
+    right.to = btn.offsetLeft + btn.offsetWidth;
+    [left.k, left.c] = forward ? TRAIL : LEAD;
+    [right.k, right.c] = forward ? LEAD : TRAIL;
+
+    const still = snap || !indicator.classList.contains('ready')
+      || document.documentElement.classList.contains('no-ui-animations')
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    indicator.classList.add('ready');
+    if (still) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const e of [left, right]) { e.pos = e.to; e.vel = 0; }
+      paintPill();
+    } else if (!frame) {
+      lastTime = performance.now();
+      frame = requestAnimationFrame(stepPill);
     }
   }
 
@@ -1408,7 +1463,7 @@ function initTabs() {
   if (tabBar && typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => {
       const activeBtn = document.querySelector('.pill-tab.active');
-      if (activeBtn) updateIndicator(activeBtn);
+      if (activeBtn) updateIndicator(activeBtn, true);
     }).observe(tabBar);
   }
 
@@ -3590,6 +3645,12 @@ function saveSkinSettingsForAccount(acc, customSettings) {
       localStorage.setItem('zero_skin_acc_' + acc.username, JSON.stringify(data));
     }
   } catch (_) {}
+
+  // Repaint the header head so it follows the skin that was just saved.
+  const header = document.getElementById('account-header-avatar-img');
+  if (header && header.dataset.headFor === acc.id && acc.account_type !== 'elyby' && !shouldUseUnknownProfilePic(acc)) {
+    setAccountHead(header, acc, 32);
+  }
 }
 
 async function openSkinViewerModal() {
@@ -3837,20 +3898,46 @@ function loadElybySkin(username, { fresh = false } = {}) {
   return elybySkinCache.get(username);
 }
 
+// Draws a skin's head as a 3D (isometric) cube: top, side and front,
+// then the hat layer slightly larger around it.
+function renderIsometricHead(image) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  const unit = image.width / 64;
+  const face = document.createElement('canvas');
+  face.width = face.height = 8;
+  const fctx = face.getContext('2d');
+
+  // x, y: texture position. The rest maps the 8x8 face onto a 64-wide cube.
+  const draw = (x, y, shade, ux, uy, vx, vy, ox, oy, scale) => {
+    fctx.globalCompositeOperation = 'source-over';
+    fctx.clearRect(0, 0, 8, 8);
+    fctx.drawImage(image, x * unit, y * unit, 8 * unit, 8 * unit, 0, 0, 8, 8);
+    fctx.globalCompositeOperation = 'source-atop';
+    fctx.fillStyle = `rgba(0, 0, 0, ${shade})`;
+    fctx.fillRect(0, 0, 8, 8);
+    const k = 2 * scale;
+    ctx.setTransform(ux * k / 8, uy * k / 8, vx * k / 8, vy * k / 8,
+      64 + (ox - 32) * k, 64 + (oy - 32) * k);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(face, 0, 0);
+  };
+
+  for (const [hat, scale] of [[0, 0.94], [32, 1]]) {
+    draw(8 + hat, 0, 0, 28, -14, 28, 14, 4, 16, scale);     // top
+    draw(0 + hat, 8, 0.28, 28, 14, 0, 32, 4, 16, scale);    // side
+    draw(8 + hat, 8, 0.12, 28, -14, 0, 32, 32, 30, scale);  // front
+  }
+  return canvas.toDataURL();
+}
+
 function elybyHeadUrl(username) {
   if (!elybyHeadCache.has(username)) {
     const head = loadElybySkin(username).then((skin) => new Promise((resolve, reject) => {
       const image = new Image();
       image.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 64;
-        const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = false;
-        const unit = image.width / 64;
-        for (const x of [8, 40]) { // face, then hat layer
-          ctx.drawImage(image, x * unit, 8 * unit, 8 * unit, 8 * unit, 0, 0, 64, 64);
-        }
-        resolve(canvas.toDataURL());
+        resolve(renderIsometricHead(image));
       };
       image.onerror = () => reject(new Error('Unreadable skin'));
       image.src = skin.data_url;
@@ -3864,7 +3951,29 @@ function elybyHeadUrl(username) {
 function setAccountHead(img, account, size = 64) {
   img.dataset.headFor = account.id;
   if (account.account_type !== 'elyby') {
-    img.src = `https://mc-heads.net/avatar/${encodeURIComponent(account.mc_uuid || account.username || 'MHF_Steve')}/${size}`;
+    // Draw from the equipped skin file when there is one: mc-heads caches
+    // heads, so it lags behind skin changes.
+    let path = null;
+    try {
+      path = JSON.parse(localStorage.getItem(getAccountSkinSettingsKey(account)))?.equippedSkinPath;
+    } catch (_) {}
+    if (path) {
+      const online = `https://mc-heads.net/head/${encodeURIComponent(account.mc_uuid || account.username || 'MHF_Steve')}/${size * 2}`;
+      const request = `${account.id}|${path}|${skinFileStamp}`;
+      img.dataset.headRequest = request;
+      const isStale = () => img.dataset.headFor !== account.id || img.dataset.headRequest !== request;
+      const skin = new Image();
+      skin.crossOrigin = 'anonymous';
+      skin.onload = () => {
+        if (isStale()) return;
+        try { img.src = renderIsometricHead(skin); } catch (_) { img.src = online; }
+      };
+      skin.onerror = () => { if (!isStale()) img.src = online; };
+      skin.src = skinFileUrl(path);
+      return;
+    }
+    delete img.dataset.headRequest;
+    img.src = `https://mc-heads.net/head/${encodeURIComponent(account.mc_uuid || account.username || 'MHF_Steve')}/${size * 2}`;
     return;
   }
   // Keep a picture on screen: use the last head for this account if there is one.
@@ -9215,7 +9324,7 @@ function setContentType(type) {
   // The panel title stays a static "Manage" — the segmented toggle above it
   // already shows which content type is selected, so echoing it here too
   // would just be redundant.
-  if (searchInput) searchInput.placeholder = `⌕ Search ${label.toLowerCase()}…`;
+  if (searchInput) searchInput.placeholder = `Search ${label.toLowerCase()}…`;
 
   // Mods, Resource Packs, Shader Packs, Screenshots, Worlds, and Servers all share
   // the toolbar (with content-appropriate buttons shown/hidden).
@@ -14140,7 +14249,7 @@ function renderCardContent(card) {
       window._discoverInstalledCache.promise.then((installedSet) => {
         const keys = [hit.project_id, hit.slug, hit.title].filter(Boolean).map(k => String(k).toLowerCase());
         if (keys.some(k => installedSet.has(k))) {
-          downloadBtn.textContent = 'Already Downloaded';
+          downloadBtn.textContent = '✓ Downloaded';
           downloadBtn.disabled = true;
           downloadBtn.classList.add('discover-already-downloaded');
         }
@@ -21236,6 +21345,64 @@ async function prewarmCreator() {
   }
 }
 
+// Shows each popup once behind the splash (classes only, so no open handlers,
+// sounds or data loads run) to pay its first layout, decode and paint early.
+// Warnings and prompts that startup itself may open are deliberately left out.
+const PREWARM_OVERLAY_IDS = [
+  'account-modal', 'skin-viewer', 'discover-project', 'create-shortcut', 'edit-shortcut',
+  'changelogs', 'jvm-args', 'custom-color-picker', 'theme-palettes', 'notif-gallery',
+  'instance-troubleshoot', 'add-server', 'edit-instance', 'apply-preset', 'export-mods',
+  'import-mods', 'modpack-import', 'discover-modpack-dir',
+].map(id => id + '-overlay');
+let overlayPrewarmRestore = null;
+
+async function prewarmOverlays() {
+  const hidden = (id) => {
+    const el = document.getElementById(id);
+    return el && el.classList.contains('hidden') ? el : null;
+  };
+  let shown = [];
+  let panels = [];
+  let activePanels = [];
+  const restore = () => {
+    shown.forEach(el => el.classList.add('hidden'));
+    shown = [];
+    panels.forEach(p => p.classList.toggle('active', activePanels.includes(p)));
+    panels = [];
+  };
+  overlayPrewarmRestore = restore;
+  const show = (els) => {
+    shown = els.filter(Boolean);
+    shown.forEach(el => el.classList.remove('hidden'));
+  };
+
+  try {
+    // A few at a time: fast, without one huge frame.
+    for (let i = 0; i < PREWARM_OVERLAY_IDS.length && !splashSkipRequested; i += 6) {
+      show(PREWARM_OVERLAY_IDS.slice(i, i + 6).map(hidden));
+      await prewarmWaitFrames();
+      restore();
+    }
+    // Settings, one section per step.
+    const settingsOverlay = hidden('settings-modal-overlay');
+    if (settingsOverlay && !splashSkipRequested) {
+      show([settingsOverlay]);
+      panels = Array.from(settingsOverlay.querySelectorAll('.settings-tab-panel'));
+      activePanels = panels.filter(p => p.classList.contains('active'));
+      for (const panel of panels) {
+        if (splashSkipRequested) break;
+        panels.forEach(p => p.classList.toggle('active', p === panel));
+        await prewarmWaitFrames();
+      }
+    }
+  } catch (e) {
+    console.warn('[prewarm] popup pre-warm failed (non-fatal):', e);
+  } finally {
+    restore();
+    overlayPrewarmRestore = null;
+  }
+}
+
 async function prewarmTabs(fastMode = false) {
   const pages = Array.from(document.querySelectorAll('.tab-page'));
   const home = document.getElementById('tab-instances');
@@ -21373,6 +21540,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       e.preventDefault();
       splashSkipRequested = true;
       if (tabPrewarmRestore) tabPrewarmRestore(); // never reveal a half-warmed tab
+      if (overlayPrewarmRestore) overlayPrewarmRestore();
       if (creatorPrewarmActive && creatorApi && creatorApi.forceCloseCreatorSection) {
         creatorApi.forceCloseCreatorSection(); // don't leave the menu open under the splash
       }
@@ -21481,6 +21649,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (isFinished && !splashSkipRequested) {
     setStartupSplashProgress(98, 'Warming up tabs…');
     await prewarmTabs(!!window.__REOPENED_FROM_TRAY);
+    // Skipped on tray reopen, where getting the window back fast matters more.
+    if (!window.__REOPENED_FROM_TRAY && !splashSkipRequested) await prewarmOverlays();
   }
 
   // Phase 8: Finalized — one short breath so the 100% arc renders
@@ -22530,21 +22700,16 @@ function showCrashDialog(report) {
   if (versionId && api.openInstanceConsoleWindow) {
     actions.push({
       label: 'Open Logs',
-      onClick: async () => {
-        try {
-          await api.openInstanceConsoleWindow(versionId, name);
-        } catch (e) {
-          console.error('Failed to open instance console window:', e);
-        }
+      onClick: () => {
+        api.openInstanceConsoleWindow(versionId, name)
+          .catch((e) => showToast('Could not open logs: ' + e, 'error'));
       },
     });
   }
-  showToast(
-    `${name} crashed (this might be wrong)`,
-    'error',
-    'Game Crashed',
-    actions
-  );
+  // spawnToast, not showToast: showToast holds errors until the window has
+  // focus (and while the stack is full), which hid crash notices. The
+  // 'Game Crashed' title keeps it on screen for 10 minutes.
+  spawnToast(`${escapeHtml(name)} crashed`, 'error', 'Game Crashed', actions);
 }
 
 // Above this many affected mods, listing every single one starts to feel

@@ -1,0 +1,44 @@
+/* Top navigation: an accent-tinted pill that slides between tabs (motion lives in initTabs). */
+#tab-bar {
+  position: relative; /* also anchors the downloads dropdown */
+  display: flex;
+  flex-shrink: 0;
+  padding: 4px;
+  background: color-mix(in srgb, var(--accent) 4%, rgba(12, 12, 14, 0.82));
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--radius-pill, 30px);
+}
+.pill-tab, .tab-ink {
+  font: 600 13px/20px var(--font);
+  text-align: center;
+  white-space: nowrap;
+}
+.pill-tab {
+  padding: 6px 18px;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-pill, 30px);
+  color: rgba(255, 255, 255, 0.56);
+  cursor: pointer;
+  outline: none;
+  transition: color 0.16s ease, background-color 0.16s ease;
+}
+.pill-tab:not(.active):hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.pill-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* The pill is a full-size layer clipped down to one tab. It carries its own bright
+   copy of every label, so text changes colour exactly under the moving edge. */
+.tab-indicator {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  /* Dark accent tint with a thin top highlight, like the rest of the launcher. */
+  background:
+    linear-gradient(transparent 4px, rgba(255, 255, 255, 0.14) 4px 5px, transparent 5px),
+    color-mix(in srgb, var(--accent) 28%, #222226);
+  color: #fff;
+  visibility: hidden;
+}
+.tab-indicator.ready { visibility: visible; }
+.tab-ink { position: absolute; display: flex; align-items: center; justify-content: center; }

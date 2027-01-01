@@ -9,6 +9,7 @@ export struct Row {
     is_cont: bool,
     entry_idx: int,
     selected: bool,
+    tone: int,
 }
 
 component SegmentButton inherits Rectangle {
@@ -153,6 +154,23 @@ export component LogWindow inherits Window {
     in property <color> search-bg: #1a1a24;
     in property <color> text-fg: #e2e2ea;
     in property <bool> is-light: false;
+    in-out property <bool> colorful: true;
+
+    pure function tone-color(tone: int, level: string) -> color {
+        if (root.colorful) {
+            if (tone == 1) { return root.is-light ? #c81e1e : #ff8080; }
+            if (tone == 2) { return root.is-light ? #9a5b00 : #ffd166; }
+            if (tone == 3) { return root.is-light ? #a4475a : #d98c9a; }
+            if (tone == 4) { return root.is-light ? #157f3b : #7ee787; }
+            if (tone == 5) { return root.is-light ? #0b6e8a : #79d4f1; }
+            if (tone == 6) { return root.is-light ? #7c3aed : #c9a7ff; }
+        }
+        return level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
+             : level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
+             : level == "DEBUG" ? root.text-fg.with-alpha(0.65)
+             : root.text-fg;
+    }
+
     in property <length> ui-radius: 6px;
     in property <string> ui-font: "";
 
@@ -176,7 +194,7 @@ export component LogWindow inherits Window {
     in-out property <int> log-font-px: 12;
     in-out property <bool> show-time: true;
     in-out property <bool> show-level: true;
-    in-out property <bool> smooth-enabled: true;
+    in-out property <bool> smooth-enabled: false;
     in-out property <length> scroll-target-y: 0px;
     in-out property <length> scroll-vel: 0px;
     in-out property <bool> smooth-active: false;
@@ -186,6 +204,7 @@ export component LogWindow inherits Window {
     out property <int> wrap-cols: max(40, floor((list.visible-width - root.msg-x - 10px) / (root.log-font-px * 0.61px)));
 
     callback filter-changed;
+    callback colorful-changed(bool);
     callback copy-shown;
     callback clear-logs;
     callback open-folder;
@@ -764,7 +783,7 @@ export component LogWindow inherits Window {
                             width: 82px;
                             height: parent.height;
                             text: row.is_cont ? "" : row.time;
-                            color: root.text-fg.with-alpha(0.42);
+                            color: root.colorful ? (root.is-light ? #4f6a99 : #7d96c4) : root.text-fg.with-alpha(0.42);
                             font-family: "monospace";
                             font-size: (root.log-font-px - 0.5) * 1px;
                             vertical-alignment: center;
@@ -811,10 +830,7 @@ export component LogWindow inherits Window {
                             font-size: root.log-font-px * 1px;
                             vertical-alignment: center;
                             overflow: elide;
-                            color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
-                                 : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
-                                 : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
-                                 : root.text-fg;
+                            color: root.tone-color(row.tone, row.level);
                         }
 
                         // Highlighted path only when a search query matched this line
@@ -834,10 +850,7 @@ export component LogWindow inherits Window {
                                     font-family: "monospace";
                                     font-size: root.log-font-px * 1px;
                                     vertical-alignment: center;
-                                    color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
-                                         : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
-                                         : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
-                                         : root.text-fg;
+                                    color: root.tone-color(row.tone, row.level);
                                 }
 
                                 Rectangle {
@@ -866,10 +879,7 @@ export component LogWindow inherits Window {
                                     font-size: root.log-font-px * 1px;
                                     vertical-alignment: center;
                                     overflow: elide;
-                                    color: row.level == "ERROR" ? (root.is-light ? #b91c1c : #ffb8b8)
-                                         : row.level == "WARN" ? (root.is-light ? #92400e : #f7dca0)
-                                         : row.level == "DEBUG" ? root.text-fg.with-alpha(0.65)
-                                         : root.text-fg;
+                                    color: root.tone-color(row.tone, row.level);
                                 }
                             }
                         }
@@ -1082,6 +1092,19 @@ export component LogWindow inherits Window {
                     toggled => {
                         root.show-level = !root.show-level;
                         if (root.wrap) { root.wrap-changed(root.wrap-cols); }
+                    }
+                }
+
+                MenuToggle {
+                    label: "Colorful logs";
+                    checked: root.colorful;
+                    accent: root.accent;
+                    text-fg: root.text-fg;
+                    is-light: root.is-light;
+                    radius: max(3px, root.ui-radius - 2px);
+                    toggled => {
+                        root.colorful = !root.colorful;
+                        root.colorful-changed(root.colorful);
                     }
                 }
 
