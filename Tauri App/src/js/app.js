@@ -3866,7 +3866,7 @@ async function toggleSlimArms() {
       await api.uploadSkinToMojang(skinPath, model, active.id);
     }
     setSkinModel(skinId, model);
-    await skinMiniPreviewInstance?.loadSkin(url, { model });
+    await rebuildSkinMiniPreview();
     setSkinStatus('');
     renderSkinSnapshot(card.querySelector('.dressing-room-card-canvas'), { skinUrl: url, model }).catch(() => {});
   } catch (err) {
@@ -4379,16 +4379,8 @@ async function populateDressingRoomSkins({ refresh = true } = {}) {
       card.classList.add('equipped');
       syncSlimToggle();
 
-      // Update main menu 3D player standee
-      const assetUrl = skinFileUrl(skin.path);
-      if (skinMiniPreviewInstance) {
-        try {
-          currentMiniPreviewSkinUrl = assetUrl;
-          await skinMiniPreviewInstance.loadSkin(assetUrl, { model: getSkinModel(skin.id) || 'auto-detect' });
-        } catch (err) {
-          console.warn('Could not sync mini preview skin:', err);
-        }
-      }
+      // Update main menu 3D player standee with the saved skin
+      await rebuildSkinMiniPreview();
 
       if (!isMsa) {
         showToast(`Equipped skin "${skin.name}"`, 'success');
@@ -5186,6 +5178,7 @@ async function initSkinMiniPreview() {
     canvas.dataset.contextLostBound = '1';
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
+      if (!canvas.isConnected) return; // an old canvas we threw away on purpose
       // A tray restore can cause the underlying GPU surface to get torn
       // down more than once in quick succession while the OS is still
       // settling the window into place — a single one-shot rebuild right
@@ -5347,6 +5340,23 @@ function reinitSkinMiniPreview(hardReset = false) {
   initSkinMiniPreview().then(() => {
     if (savedSkin) loadSkinIntoViewer(savedSkin, savedModel);
   }).catch(() => {});
+}
+
+// After a skin change the 3D previews can turn black, so start again with a new
+// canvas and WebGL context. The Dressing Room stage follows the new standee.
+function rebuildSkinMiniPreview() {
+  const old = skinMiniPreviewInstance;
+  if (!old) return initSkinMiniPreview();
+  skinMiniPreviewResizeObserver?.disconnect();
+  skinMiniPreviewResizeObserver = null;
+  skinMiniPreviewInstance = null;
+  currentSkinSource = null;
+  hardResetSkinMiniPreviewCanvas();
+  try {
+    old.dispose();
+    old.renderer.forceContextLoss();
+  } catch (e) {}
+  return initSkinMiniPreview();
 }
 
 let skinMiniPreviewResizeRaf = null;
