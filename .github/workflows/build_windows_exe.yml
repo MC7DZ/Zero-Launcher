@@ -43,9 +43,17 @@ jobs:
           projectPath: Tauri App
           args: --no-bundle
 
+      - name: Prepare versioned exe name
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./Tauri App/src-tauri/tauri.conf.json').version")
+          OUT="Tauri App/src-tauri/target/release/ZeroLauncher_${VERSION}_x64.exe"
+          cp "Tauri App/src-tauri/target/release/ZeroLauncher.exe" "$OUT"
+          echo "EXE_PATH=$OUT" >> "$GITHUB_ENV"
+
       - name: Upload portable exe
         uses: actions/upload-artifact@v7
         with:
-          path: Tauri App/src-tauri/target/release/ZeroLauncher.exe
+          path: ${{ env.EXE_PATH }}
           archive: false
           if-no-files-found: error

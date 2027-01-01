@@ -16,8 +16,8 @@ codegen-units = 1
 # and catching it with catch_unwind. With "abort" that cancel killed the whole
 # launcher and was reported as a Rust panic crash.
 panic = "unwind"
-# Keep the symbol table so crash backtraces show function names.
-strip = "debuginfo"
+# Strip symbol tables and debuginfo for minimal binary size.
+strip = true
 
 [lib]
 name = "zero_launcher_lib"
@@ -62,7 +62,7 @@ flate2 = "1"
 tar = "0.4"
 base64 = "0.22"
 # Native game log window (src/log_window).
-slint = "1.19"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg"] }
 
 [target.'cfg(windows)'.dependencies]
 mslnk = "0.1"

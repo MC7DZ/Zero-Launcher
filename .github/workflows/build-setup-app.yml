@@ -27,17 +27,10 @@ jobs:
         working-directory: Slint Setup App
         run: cargo build --release
 
-      - name: Rename and Package
-        working-directory: Slint Setup App
-        run: |
-          mkdir -p dist
-          cp target/release/zero-launcher-setup dist/ZeroLauncher-Setup-linux
-          chmod +x dist/ZeroLauncher-Setup-linux
-
       - name: Upload Linux Setup Artifact
         uses: actions/upload-artifact@v7
         with:
-          path: Slint Setup App/dist/ZeroLauncher-Setup-linux
+          path: Slint Setup App/target/release/zero-launcher-setup
           archive: false
           if-no-files-found: error
 
@@ -54,16 +47,9 @@ jobs:
         working-directory: Slint Setup App
         run: cargo build --release
 
-      - name: Rename and Package
-        working-directory: Slint Setup App
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp target/release/zero-launcher-setup.exe dist/ZeroLauncher-Setup.exe
-
       - name: Upload Windows Setup Artifact
         uses: actions/upload-artifact@v7
         with:
-          path: Slint Setup App/dist/ZeroLauncher-Setup.exe
+          path: Slint Setup App/target/release/zero-launcher-setup.exe
           archive: false
           if-no-files-found: error
