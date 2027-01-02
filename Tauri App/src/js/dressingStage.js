@@ -2,6 +2,65 @@
 // It mirrors whatever the main standee is wearing, so every way of changing
 // skin or cape is picked up without extra wiring.
 import { Render, IdleAnimation, WalkingAnimation, RunningAnimation, WaveAnimation } from 'skin3d';
+import { DataTexture, NearestFilter, RGBAFormat } from 'three';
+
+function canvasToDataTexture(canvas) {
+  const w = canvas?.width;
+  const h = canvas?.height;
+  if (!w || !h) return null;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  const { data } = ctx.getImageData(0, 0, w, h);
+  let hasPixel = false;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] !== 0) {
+      hasPixel = true;
+      break;
+    }
+  }
+  if (!hasPixel) return null;
+  const tex = new DataTexture(new Uint8Array(data.buffer.slice(0)), w, h, RGBAFormat);
+  tex.magFilter = NearestFilter;
+  tex.minFilter = NearestFilter;
+  tex.flipY = true;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Replaces a skin3d viewer's skin CanvasTexture with a DataTexture backed by
+// raw RGBA pixels. In WebKitGTK/ANGLE, re-uploading a mutated HTMLCanvasElement
+// via texImage2D can intermittently produce a transparent (0,0,0,0) texture,
+// which renders as a solid black silhouette on opaque layer 1.
+export function replaceViewerSkinTexture(viewer, sourceCanvas = viewer?.skinCanvas, model) {
+  if (!viewer?.playerObject?.skin) return false;
+  const tex = canvasToDataTexture(sourceCanvas);
+  if (!tex) return false;
+  const old = viewer.skinTexture;
+  viewer.skinTexture = tex;
+  viewer.playerObject.skin.map = tex;
+  if (model !== undefined) viewer.playerObject.skin.modelType = model;
+  viewer.playerObject.skin.visible = true;
+  old?.dispose();
+  return true;
+}
+
+function replaceViewerCapeTexture(viewer, sourceCanvas, equipment) {
+  if (!viewer?.playerObject) return false;
+  if (!equipment || !sourceCanvas) {
+    viewer.resetCape();
+    return true;
+  }
+  const tex = canvasToDataTexture(sourceCanvas);
+  if (!tex) return false;
+  const old = viewer.capeTexture;
+  viewer.capeTexture = tex;
+  viewer.playerObject.cape.map = tex;
+  viewer.playerObject.elytra.map = tex;
+  viewer.playerObject.backEquipment = equipment;
+  old?.dispose();
+  return true;
+}
 
 const ANIMATIONS = { Idle: IdleAnimation, Walk: WalkingAnimation, Run: RunningAnimation, Wave: WaveAnimation };
 const RETURN_DELAY_MS = 1000;
@@ -110,11 +169,9 @@ export function initDressingStage({ getStandee, getName }) {
       equipment ? player.cape.map.uuid : '', name,
     ].join('|');
     if (next === signature) return;
+    if (!replaceViewerSkinTexture(viewer, source.skinCanvas, model)) return;
     signature = next;
-
-    viewer.loadSkin(source.skinCanvas, { model });
-    if (equipment) viewer.loadCape(source.capeCanvas, { backEquipment: equipment });
-    else viewer.resetCape();
+    replaceViewerCapeTexture(viewer, source.capeCanvas, equipment);
 
     stage.querySelector('.dressing-stage-name').textContent = name;
     stage.querySelector('[data-chip="model"]').textContent = model === 'slim' ? 'Slim arms' : 'Normal arms';

@@ -256,7 +256,7 @@ import {
 } from 'skin3d';
 import { createSkinCard, setCardsEquipment, renderSkinSnapshot } from './skinCards3d.js';
 import { initDressingLayout } from './dressingLayout.js';
-import { initDressingStage } from './dressingStage.js';
+import { initDressingStage, replaceViewerSkinTexture } from './dressingStage.js';
 import { getSkinModel, setSkinModel, resolveSkinModel, dedupeSkins, applySkinNames, renameSkin, forgetSkin } from './skinStore.js';
 
 // Default test skin
@@ -3512,6 +3512,7 @@ async function loadSkinIntoViewer(source, modelType = currentSkinModelType) {
     try {
       currentMiniPreviewSkinUrl = source;
       await skinMiniPreviewInstance.loadSkin(source, { model: modelType });
+      replaceViewerSkinTexture(skinMiniPreviewInstance);
       if (skinMiniPreviewInstance.playerObject) {
         skinMiniPreviewInstance.playerObject.rotation.y = getFacingYaw(currentSkinFacing);
         skinMiniPreviewInstance.playerObject.position.y = -2.2;
@@ -3867,6 +3868,7 @@ async function toggleSlimArms() {
     }
     setSkinModel(skinId, model);
     await skinMiniPreviewInstance?.loadSkin(url, { model });
+    replaceViewerSkinTexture(skinMiniPreviewInstance);
     setSkinStatus('');
     renderSkinSnapshot(card.querySelector('.dressing-room-card-canvas'), { skinUrl: url, model }).catch(() => {});
   } catch (err) {
@@ -4385,6 +4387,7 @@ async function populateDressingRoomSkins({ refresh = true } = {}) {
         try {
           currentMiniPreviewSkinUrl = assetUrl;
           await skinMiniPreviewInstance.loadSkin(assetUrl, { model: getSkinModel(skin.id) || 'auto-detect' });
+          replaceViewerSkinTexture(skinMiniPreviewInstance);
         } catch (err) {
           console.warn('Could not sync mini preview skin:', err);
         }
@@ -5469,6 +5472,7 @@ async function updateSkinMiniPreview() {
     try {
       const chosenModel = !useUnknownSkin && !isElyby && currentSkinEquippedPath ? getSkinModel(currentSkinEquippedId) : null;
       await skinMiniPreviewInstance.loadSkin(skinUrl, { model: elybyModel || chosenModel || 'auto-detect' });
+      replaceViewerSkinTexture(skinMiniPreviewInstance);
       // Auto cache account skin texture if remote (Ely.by is already
       // cached above as part of resolving skinUrl, so skip it here).
       if (!useUnknownSkin && !isElyby) {
